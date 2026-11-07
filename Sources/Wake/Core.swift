@@ -43,6 +43,7 @@ extension Wake {
 
         private var state: State = .inactive
         private var experiences = ExperienceTracker()
+        private var onScreen = false
         private var stateProvider: (@MainActor () -> String?)?
         private var stateSnapshot: String?
 
@@ -83,8 +84,8 @@ extension Wake {
             Diag.debug("started · install_id \(installID)")
             lifecycle?.start(apiKey: apiKey, installID: installID)
 
-            startAppLifecycle()
             sessions?.activated(now: clock.now())
+            startAppLifecycle()
             if isNewInstall {
                 recordFirstLaunch()
             }
@@ -120,6 +121,7 @@ extension Wake {
                 store.setInteger(nil, forKey: Keys.sequence)
                 state = .inactive
                 experiences = ExperienceTracker()
+                onScreen = false
                 stateSnapshot = nil
                 return id
             }()
@@ -142,6 +144,7 @@ extension Wake {
             store.setInteger(nil, forKey: Keys.sequence)
             state = .inactive
             experiences = ExperienceTracker()
+            onScreen = false
             lock.unlock()
             sessions?.reset()
         }
@@ -152,6 +155,7 @@ extension Wake {
             store.setInteger(nil, forKey: Keys.sequence)
             state = .inactive
             experiences = ExperienceTracker()
+            onScreen = false
             lock.unlock()
             sessions?.reset()
         }
@@ -167,11 +171,8 @@ extension Wake {
             appLifecycle.onForeground = { [weak self] in self?.handleForeground() }
             appLifecycle.onBackground = { [weak self] in self?.handleBackground() }
             appLifecycle.start()
-            // A launch in the background isn't screen time.
-            appLifecycle.whenInForeground { [weak self] in
-                guard let self else { return }
-                self.screenTime?.resumed(now: self.clock.now())
-            }
+            // A launch in the background isn't screen time, and isn't someone opening the app.
+            appLifecycle.whenInForeground { [weak self] in self?.handleForeground() }
         }
 
         private func handleForeground() {
@@ -179,16 +180,32 @@ extension Wake {
             let now = clock.now()
             screenTime?.resumed(now: now)
             sessions?.activated(now: now)
+            // The system also reports the app active again after a permission alert or Control
+            // Center, which isn't someone coming back.
+            if setOnScreen(true) {
+                record(type: .interaction, name: AutoEvent.appForegrounded)
+            }
         }
 
         private func handleBackground() {
             guard isActive else { return }
-            // Logged first, so it records the running total up to this moment.
-            record(type: .system, name: AutoEvent.appBackgrounded)
+            // Logged first, so it records the running total up to this moment. Only if the app
+            // was on screen, which is what makes it safe to count as activity.
+            if setOnScreen(false) {
+                record(type: .interaction, name: AutoEvent.appBackgrounded)
+            }
             let now = clock.now()
             screenTime?.backgrounded(now: now)
             sessions?.backgrounded(now: now)
             lifecycle?.flush()
+        }
+
+        /// Whether this changed anything.
+        private func setOnScreen(_ value: Bool) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            guard onScreen != value else { return false }
+            onScreen = value
+            return true
         }
 
         // MARK: State

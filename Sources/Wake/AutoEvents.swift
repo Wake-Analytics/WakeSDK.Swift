@@ -2,6 +2,7 @@
 /// own enum case, so these never collide with its events.
 enum AutoEvent {
     static let firstLaunch = "$firstLaunch"
+    static let appForegrounded = "$appForegrounded"
     static let appBackgrounded = "$appBackgrounded"
 
     static let originalDownloadTS = "original_download_ts"

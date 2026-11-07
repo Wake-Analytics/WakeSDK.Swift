@@ -71,6 +71,101 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertNotEqual(sink.received.last?.sessionID, first)
     }
 
+    // MARK: $appForegrounded
+
+    func testALaunchOnScreenLogsItOnce() {
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink, appLifecycle: observer)
+
+        core.start(apiKey: "k")
+        observer.fireForeground() // The system reports the app active right after launch.
+        core.start(apiKey: "k")
+
+        let rows = sink.received.filter { $0.name == "$appForegrounded" }
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.type, .interaction)
+        XCTAssertNotNil(rows.first?.sessionID)
+    }
+
+    func testBecomingActiveWithoutLeavingLogsNothing() {
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+        let before = sink.received.count
+
+        observer.fireForeground() // After a permission alert or Control Center.
+
+        XCTAssertEqual(sink.received.count, before)
+    }
+
+    func testAReturnFromTheBackgroundLogsIt() {
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+
+        observer.fireBackground()
+        observer.fireForeground()
+
+        XCTAssertEqual(sink.received.filter { $0.name == "$appForegrounded" }.count, 2)
+        XCTAssertEqual(sink.received.last?.name, "$appForegrounded")
+    }
+
+    // Back an hour later to the screen they left, scroll for 20 minutes, leave. No view appears.
+    func testAReturnVisitHasItsOwnSessionAndLength() {
+        let clock = MutableClock(t0)
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+        observer.fireBackground()
+        let firstSession = sink.received.last?.sessionID
+
+        clock.date = t0.addingTimeInterval(3600)
+        observer.fireForeground()
+        clock.date = t0.addingTimeInterval(3600 + 1200)
+        observer.fireBackground()
+
+        let rows = sink.received.suffix(2)
+        XCTAssertEqual(rows.map(\.name), ["$appForegrounded", "$appBackgrounded"])
+        XCTAssertEqual(rows.map(\.type), [.interaction, .interaction], "so they count as active")
+        XCTAssertEqual(rows.first?.sessionID, rows.last?.sessionID)
+        XCTAssertNotEqual(rows.first?.sessionID, firstSession)
+        XCTAssertEqual((rows.last?.screenTime ?? 0) - (rows.first?.screenTime ?? 0), 1200)
+    }
+
+    func testALaunchInTheBackgroundLogsNeitherUntilItsOnScreen() {
+        let observer = ManualLifecycleObserver()
+        observer.launchedInBackground = true
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+
+        observer.fireBackground()
+        XCTAssertFalse(sink.received.contains { $0.name.hasPrefix("$app") }, "nobody was looking")
+
+        observer.fireForeground()
+        XCTAssertEqual(sink.received.last?.name, "$appForegrounded")
+    }
+
+    func testComingBackKeepsAnExperienceOpen() {
+        let clock = MutableClock(t0)
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+        core.log(TestInteraction.startTimerTapped, type: .interaction, intent: .start("cooking"))
+        let id = sink.received.last?.stamp.experienceID
+        observer.fireBackground()
+
+        clock.date = t0.addingTimeInterval(60)
+        observer.fireForeground()
+
+        XCTAssertEqual(sink.received.last?.stamp.experienceID, id)
+    }
+
     // MARK: $appBackgrounded
 
     func testBackgroundingLogsTheEventThenFlushes() {
@@ -84,7 +179,7 @@ final class SessionCoreTests: XCTestCase {
         observer.fireBackground()
 
         XCTAssertEqual(sink.received.last?.name, "$appBackgrounded")
-        XCTAssertEqual(sink.received.last?.type, .system)
+        XCTAssertEqual(sink.received.last?.type, .interaction)
         XCTAssertEqual(spy.flushes, 1)
     }
 

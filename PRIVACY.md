@@ -24,7 +24,7 @@ are the same:
 **Why each:**
 
 - **User ID** — the `install_id` rides every event. It's an SDK-assigned account-level id, so it's *User ID*, not *Device ID* (which App Store Connect reserves for device-level identifiers like the IDFV/IDFA — Wake reads neither). "App Functionality" is listed alongside Analytics because the id also backs idempotency and the erasure beacon.
-- **Product Interaction** — automatic events (`$firstLaunch`, `$appBackgrounded`) plus your own events and app state.
+- **Product Interaction** — automatic events (`$firstLaunch`, `$appForegrounded`, `$appBackgrounded`) plus your own events and app state.
 - **Purchase History** — only if one of your events records a purchase, like its plan and price. If none does, you may drop this row.
 
 ## Environment context (adds no label row)

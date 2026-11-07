@@ -2,6 +2,11 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
+## 0.10.0-alpha.4 — 2026-11-07
+
+- **`$appForegrounded`** records each time the app comes to the screen. Returning to the same screen fires no `.onAppear`, so a visit with no taps looked like no visit, with a session length of zero.
+- **`$appForegrounded` and `$appBackgrounded` are interactions,** so they count as the user being active. `$appBackgrounded` now only fires if the app was on screen.
+
 ## 0.10.0-alpha.3 — 2026-11-07
 
 - **A late end still counts.** An end that arrives after the 30-minute timeout now ends its attempt, unless the app was killed or a new attempt has started. Before this, someone who waited out a long timer and tapped Finish read as unfinished.

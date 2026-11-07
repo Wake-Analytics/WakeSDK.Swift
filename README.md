@@ -15,7 +15,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.3")),
+    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.4")),
 ]
 ```
 
@@ -108,7 +108,8 @@ Names are stored in snake_case, so `savedPlants` becomes `saved_plants`.
 ## What you get without writing anything
 
 - **`$firstLaunch`:** once per install. On a real App Store install it carries the original download date, so a user who had your app before you added the SDK doesn't read as new.
-- **`$appBackgrounded`:** each time the app leaves the screen.
+- **`$appForegrounded`:** each time the app comes to the screen, whether launched or returned to. Returning to the same screen fires no `.onAppear`, so this is what records the visit. A launch in the background doesn't count.
+- **`$appBackgrounded`:** each time the app leaves the screen. Both are interactions, so they count as the user being active.
 - **A session ID on every event.** A session ends once the app has been away for 10 minutes.
 - **Screen time on every event:** the running total of foreground seconds, so the time between any two events is one subtraction. A crash loses only the time since the last event.
 - **Context on every event:** platform, device model, OS and app version, locale, region. No IDFA and no device identifier. The only ID is a random per-install UUID the SDK makes itself.
