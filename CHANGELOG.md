@@ -2,6 +2,10 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
+## 0.10.0-alpha.3 — 2026-11-07
+
+- **A late end still counts.** An end that arrives after the 30-minute timeout now ends its attempt, unless the app was killed or a new attempt has started. Before this, someone who waited out a long timer and tapped Finish read as unfinished.
+
 ## 0.10.0-alpha.2 — 2026-11-07
 
 - **Only interactions and views keep an experience open.** System events can happen with nobody looking, so a sync that keeps failing no longer holds a forgotten experience open past 30 minutes.

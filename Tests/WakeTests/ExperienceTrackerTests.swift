@@ -119,6 +119,59 @@ final class ExperienceTrackerTests: XCTestCase {
         XCTAssertEqual(stamp(.end("paywall"), at: 60, system: true).mark, .end)
     }
 
+    // MARK: A late end
+
+    private var afterTimeout: TimeInterval { ExperienceTracker.timeout + 1 }
+
+    func testALateEndStillEndsItsAttempt() {
+        _ = stamp(.start("cooking"), at: 0)
+        XCTAssertEqual(
+            stamp(.end("cooking"), at: 70 * 60),
+            .init(experience: "cooking", experienceID: "id-1", mark: .end),
+            "they waited out a 70 minute timer, then tapped Finish"
+        )
+    }
+
+    func testEventsAfterTheTimeoutStillDontJoinIt() {
+        _ = stamp(.start("cooking"), at: 0)
+        XCTAssertEqual(stamp(at: afterTimeout), .none)
+        XCTAssertEqual(stamp(.end("cooking"), at: afterTimeout + 1).experienceID, "id-1")
+    }
+
+    func testALateEndOnlyCountsOnce() {
+        _ = stamp(.start("cooking"), at: 0)
+        _ = stamp(.end("cooking"), at: afterTimeout)
+        XCTAssertEqual(stamp(.end("cooking"), at: afterTimeout + 1), .none)
+    }
+
+    func testANewAttemptMeansTheLapsedOneIsOver() {
+        _ = stamp(.start("cooking"), at: 0)
+        _ = stamp(.start("cooking"), at: afterTimeout)
+        XCTAssertEqual(stamp(.end("cooking"), at: afterTimeout + 1).experienceID, "id-2", "it ends the new one")
+        XCTAssertEqual(stamp(.end("cooking"), at: afterTimeout + 2), .none, "and the old one stays unfinished")
+    }
+
+    func testALateEndOfTheOuterClosesTheInner() {
+        _ = stamp(.start("cooking"), at: 0)
+        _ = stamp(.start("tips"), at: 1)
+        XCTAssertEqual(stamp(.end("cooking"), at: 1 + afterTimeout).experienceID, "id-1")
+        XCTAssertEqual(stamp(.end("tips"), at: 2 + afterTimeout), .none, "Tips ended with it, unfinished")
+    }
+
+    func testALateEndOfTheInnerLeavesTheOuterAbleToEnd() {
+        _ = stamp(.start("cooking"), at: 0)
+        _ = stamp(.start("tips"), at: 1)
+        XCTAssertEqual(stamp(.end("tips"), at: 1 + afterTimeout).experienceID, "id-2")
+        XCTAssertEqual(stamp(.end("cooking"), at: 2 + afterTimeout).experienceID, "id-1")
+    }
+
+    func testALateEndDoesntDisturbWhatsOpenNow() {
+        _ = stamp(.start("cooking"), at: 0)
+        _ = stamp(.start("paywall"), at: afterTimeout)
+        XCTAssertEqual(stamp(.end("cooking"), at: afterTimeout + 1).experienceID, "id-1")
+        XCTAssertEqual(stamp(at: afterTimeout + 2).experienceID, "id-2", "the paywall is still open")
+    }
+
     func testAStartAfterTheTimeoutIsANewAttempt() {
         _ = stamp(.start("cooking"), at: 0)
         XCTAssertEqual(

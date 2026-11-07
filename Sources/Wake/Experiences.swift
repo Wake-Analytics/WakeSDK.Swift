@@ -26,6 +26,10 @@ extension Wake {
 ///
 /// Held in memory only: when the app is killed, its open experiences simply stop, and
 /// queries read the missing end as unfinished. Not thread-safe; `Core` holds its lock.
+///
+/// After the timeout an experience stops collecting events, but its end still counts if it
+/// arrives before a new attempt starts. Someone who waits out a 70 minute timer and then taps
+/// Finish really did finish.
 struct ExperienceTracker {
     static let timeout: TimeInterval = 30 * 60
 
@@ -35,6 +39,7 @@ struct ExperienceTracker {
     }
 
     private var stack: [Open] = []
+    private var lapsed: [Open] = []
     private var lastActivity: Date?
 
     /// `countsAsActivity` is false for system events, which can happen with nobody looking, so
@@ -48,6 +53,7 @@ struct ExperienceTracker {
     ) -> Wake.ExperienceStamp {
         // Checked as each event arrives, so nothing runs on a timer.
         if let lastActivity, now.timeIntervalSince(lastActivity) > Self.timeout {
+            lapsed += stack
             stack = []
         }
         if countsAsActivity || intent != nil {
@@ -56,17 +62,26 @@ struct ExperienceTracker {
 
         switch intent {
         case .start(let key) where !stack.contains { $0.key == key }:
+            // A new attempt means the lapsed one is over.
+            lapsed.removeAll { $0.key == key }
             let parent = stack.last?.id
             let open = Open(key: key, id: newID())
             stack.append(open)
             return .init(experience: key, experienceID: open.id, parentID: parent, mark: .start)
 
         case .end(let key):
-            guard let index = stack.lastIndex(where: { $0.key == key }) else { return plain }
-            let open = stack[index]
-            // Anything still open inside it ends with it, unfinished.
-            stack.removeSubrange(index...)
-            return .init(experience: key, experienceID: open.id, mark: .end)
+            if let index = stack.lastIndex(where: { $0.key == key }) {
+                let open = stack[index]
+                // Anything still open inside it ends with it, unfinished.
+                stack.removeSubrange(index...)
+                return .init(experience: key, experienceID: open.id, mark: .end)
+            }
+            if let index = lapsed.lastIndex(where: { $0.key == key }) {
+                let open = lapsed[index]
+                lapsed.removeSubrange(index...)
+                return .init(experience: key, experienceID: open.id, mark: .end)
+            }
+            return plain
 
         default:
             return plain
