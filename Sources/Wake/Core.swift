@@ -11,11 +11,10 @@ extension Wake {
             let buffer = FileEventBuffer.makeDefault()
             let uploader = Uploader(buffer: buffer, http: URLSessionHTTPClient(), store: store)
             let transport = Transport(buffer: buffer, uploader: uploader)
-            let sessions = SessionManager(clock: clock, store: store, uuid: { UUID().uuidString })
+            let sessions = SessionManager(store: store, uuid: { UUID().uuidString })
             return Core(
                 store: store, clock: clock, sink: transport, lifecycle: transport,
-                sessions: sessions, screenTime: ScreenTime(clock: clock, store: store),
-                carried: CarriedValues(store: store),
+                sessions: sessions, screenTime: ScreenTime(store: store),
                 appLifecycle: SystemLifecycleObserver(),
                 appOrigin: SystemAppOrigin()
             )
@@ -28,7 +27,6 @@ extension Wake {
         private let lifecycle: TransportLifecycle?
         private let sessions: SessionManager?
         private let screenTime: ScreenTime?
-        private let carried: CarriedValues?
         private let appLifecycle: (any AppLifecycleObserver)?
         private let appOrigin: (any AppOriginSource)?
         private let uuid: () -> String
@@ -44,6 +42,9 @@ extension Wake {
         }
 
         private var state: State = .inactive
+        private var experiences = ExperienceTracker()
+        private var stateProvider: (@MainActor () -> String?)?
+        private var stateSnapshot: String?
 
         init(
             store: KeyValueStore = UserDefaultsStore(),
@@ -52,7 +53,6 @@ extension Wake {
             lifecycle: TransportLifecycle? = nil,
             sessions: SessionManager? = nil,
             screenTime: ScreenTime? = nil,
-            carried: CarriedValues? = nil,
             appLifecycle: (any AppLifecycleObserver)? = nil,
             appOrigin: (any AppOriginSource)? = nil,
             uuid: @escaping () -> String = { UUID().uuidString }
@@ -63,7 +63,6 @@ extension Wake {
             self.lifecycle = lifecycle
             self.sessions = sessions
             self.screenTime = screenTime
-            self.carried = carried
             self.appLifecycle = appLifecycle
             self.appOrigin = appOrigin
             self.uuid = uuid
@@ -84,32 +83,29 @@ extension Wake {
             Diag.debug("started · install_id \(installID)")
             lifecycle?.start(apiKey: apiKey, installID: installID)
 
-            screenTime?.resumed(now: clock.now())
-
-            if let sessions {
-                startAppLifecycle()
-                for emit in sessions.activated(now: clock.now()) {
-                    record(name: emit.name, params: emit.params, sessionIDOverride: emit.sessionID)
-                }
-                if isNewInstall {
-                    recordFirstLaunch()
-                }
+            startAppLifecycle()
+            sessions?.activated(now: clock.now())
+            if isNewInstall {
+                recordFirstLaunch()
             }
         }
 
         private func recordFirstLaunch() {
             guard let appOrigin else {
-                record(name: AutoEvent.firstLaunch, params: [:])
+                record(type: .system, name: AutoEvent.firstLaunch)
                 return
             }
             Task { [weak self] in
                 let date = await appOrigin.originalDownloadDate()
-                var params: [String: ParamValue] = [:]
-                if let date {
-                    params[AutoEvent.originalDownloadTS] = .string(ISO8601DateFormatter().string(from: date))
-                }
-                self?.record(name: AutoEvent.firstLaunch, params: params)
+                self?.record(type: .system, name: AutoEvent.firstLaunch, properties: Self.originProperties(date))
             }
+        }
+
+        private static func originProperties(_ date: Date?) -> String? {
+            guard let date else { return nil }
+            let values = [AutoEvent.originalDownloadTS: ISO8601DateFormatter().string(from: date)]
+            guard let data = try? JSONSerialization.data(withJSONObject: values) else { return nil }
+            return String(data: data, encoding: .utf8)
         }
 
         /// Stops collection, erases the local subject, and queues the server
@@ -123,11 +119,12 @@ extension Wake {
                 store.set(nil, forKey: Keys.installID)
                 store.setInteger(nil, forKey: Keys.sequence)
                 state = .inactive
+                experiences = ExperienceTracker()
+                stateSnapshot = nil
                 return id
             }()
             sessions?.reset()
             screenTime?.reset()
-            carried?.reset()
             if let erasedID { lifecycle?.requestErasure(installID: erasedID) }
         }
 
@@ -144,6 +141,7 @@ extension Wake {
             store.set(nil, forKey: Keys.installID)
             store.setInteger(nil, forKey: Keys.sequence)
             state = .inactive
+            experiences = ExperienceTracker()
             lock.unlock()
             sessions?.reset()
         }
@@ -153,62 +151,77 @@ extension Wake {
             store.set(id, forKey: Keys.installID)
             store.setInteger(nil, forKey: Keys.sequence)
             state = .inactive
+            experiences = ExperienceTracker()
             lock.unlock()
             sessions?.reset()
         }
 #endif // DEBUG || WAKE_IDENTITY_TOOLS
 
-        // MARK: App lifecycle → sessions + background flush
+        // MARK: App lifecycle → screen time, sessions and the final upload
 
         private func startAppLifecycle() {
-            guard let appLifecycle else { return }
+            guard let appLifecycle else {
+                screenTime?.resumed(now: clock.now())
+                return
+            }
             appLifecycle.onForeground = { [weak self] in self?.handleForeground() }
             appLifecycle.onBackground = { [weak self] in self?.handleBackground() }
             appLifecycle.start()
+            // A launch in the background isn't screen time.
+            appLifecycle.whenInForeground { [weak self] in
+                guard let self else { return }
+                self.screenTime?.resumed(now: self.clock.now())
+            }
         }
 
         private func handleForeground() {
-            screenTime?.resumed(now: clock.now())
-            for emit in sessions?.activated(now: clock.now()) ?? [] {
-                record(name: emit.name, params: emit.params, sessionIDOverride: emit.sessionID)
-            }
+            guard isActive else { return }
+            let now = clock.now()
+            screenTime?.resumed(now: now)
+            sessions?.activated(now: now)
         }
 
         private func handleBackground() {
-            screenTime?.backgrounded(now: clock.now())
-            sessions?.backgrounded(now: clock.now())
+            guard isActive else { return }
+            // Logged first, so it records the running total up to this moment.
+            record(type: .system, name: AutoEvent.appBackgrounded)
+            let now = clock.now()
+            screenTime?.backgrounded(now: now)
+            sessions?.backgrounded(now: now)
             lifecycle?.flush()
         }
 
-        // MARK: Logging
+        // MARK: State
 
-        /// Takes the values its feature carries, measures its screen-time properties,
-        /// records it, then makes it a place for later events to count from and, when it
-        /// carries values, the one later events take them from. In that order, so an
-        /// event never counts from or takes values from its own occurrence.
-        func log(_ event: Wake.Event) {
-            var params = event.params
-            if let source = event.carriedFrom, isActive {
-                for (key, value) in carried?.values(from: source) ?? [:] where params[key] == nil {
-                    params[key] = value
-                }
-            }
-            for (paramID, fromEvent) in event.screenTimeSince {
-                if let seconds = screenTimeSince(fromEvent) {
-                    params[paramID] = .double(seconds)
-                }
-            }
-            record(
-                name: event.name,
-                params: params,
-                transaction: event.transaction,
-                configID: event.config
-            )
-            mark(event.name)
-            if !event.carries.isEmpty, isActive {
-                carried?.store(event.params, keys: event.carries, for: event.name)
-            }
+        func setStateProvider(_ provider: @escaping @MainActor () -> String?) {
+            lock.lock()
+            stateProvider = provider
+            lock.unlock()
+            if Thread.isMainThread { _ = currentState() }
         }
+
+        /// The app's state right now on the main thread, and the latest snapshot on any
+        /// other, where waiting for the main thread could deadlock.
+        private func currentState() -> String? {
+            lock.lock()
+            let provider = stateProvider
+            let snapshot = stateSnapshot
+            lock.unlock()
+            guard let provider else { return nil }
+
+            guard Thread.isMainThread else {
+                DispatchQueue.main.async { [weak self] in _ = self?.currentState() }
+                return snapshot
+            }
+            // Outside the lock, because this runs the app's own code.
+            let fresh = MainActor.assumeIsolated { provider() }
+            lock.lock()
+            stateSnapshot = fresh
+            lock.unlock()
+            return fresh
+        }
+
+        // MARK: Logging
 
         /// Whether `start` has been called: nothing is written before it.
         private var isActive: Bool {
@@ -217,85 +230,60 @@ extension Wake {
             return false
         }
 
-        // MARK: Screen time
-
-        /// Note that this event was logged at this moment, for later events to count
-        /// from. A no-op before `start`, like every other entry point: nothing is
-        /// written until there is consent.
-        func mark(_ id: String) {
-            lock.lock()
-            let started = { if case .active = state { return true } else { return false } }()
-            lock.unlock()
-            guard started else {
+        func log<Event: WakeEvent>(
+            _ event: Event,
+            type: EventType,
+            nameSuffix: String = "",
+            intent: ExperienceIntent? = nil
+        ) {
+            guard isActive else {
+                Diag.debug("`\(event)` not recorded — Wake.start(apiKey:) hasn't been called")
                 return
             }
-            screenTime?.mark(id, now: clock.now())
+            guard let read = EventReader.read(event) else { return }
+            record(type: type, name: read.name + nameSuffix, properties: read.properties, intent: intent)
         }
 
-        /// Foreground seconds since that event was last logged, or nil when it never
-        /// was — which is what leaves the property off the occurrence entirely.
-        ///
-        /// The two automatic events are read off what the SDK already keeps:
-        /// `$first_launch` is the accumulator itself, and `$session_start` the open
-        /// session's own foreground time.
-        func screenTimeSince(_ id: String) -> TimeInterval? {
-            lock.lock()
-            let started = { if case .active = state { return true } else { return false } }()
-            lock.unlock()
-            guard started, let screenTime else { return nil }
-
-            let now = clock.now()
-            switch id {
-            case AutoEvent.firstLaunch: return screenTime.total(now: now)
-            case AutoEvent.sessionStart: return sessions?.foregroundSeconds(now: now)
-            default: return screenTime.since(id, now: now)
-            }
-        }
-
-        // MARK: Record
-
-        /// Records one event. A `transaction` makes the event's id deterministic —
-        /// the same purchase logged twice collapses at ingest — and makes the
-        /// transaction's own environment, not the build's, decide `isSandbox`.
+        /// Records one event. Its experience and sequence are fixed here, in logging order.
         func record(
+            type: EventType,
             name: String,
-            params: [String: ParamValue],
-            sessionIDOverride: String? = nil,
-            transaction: TransactionIdentity? = nil,
-            configID: String? = nil
+            properties: String? = nil,
+            intent: ExperienceIntent? = nil
         ) {
-            let envelope: Envelope? = {
+            let now = clock.now()
+            let ordered: (id: String, sequence: Int, stamp: ExperienceStamp)? = {
                 lock.lock()
                 defer { lock.unlock() }
-
-                guard case .active(let active) = state else { return nil }
-
-                return Envelope(
-                    eventID: transaction.map {
-                        Hashing.deterministicUUID("\(active.apiKey):\(name):\($0.id)")
-                    } ?? uuid(),
-                    name: name,
-                    params: params,
-                    clientTS: clock.now(),
-                    eventSequence: nextSequence(),
-                    sdkVersion: Wake.sdkVersion,
-                    sessionID: sessionIDOverride ?? sessions?.currentSessionID,
-                    isSandbox: transaction?.isSandbox ?? Environment.isSandbox,
-                    osVersion: Environment.osVersion,
-                    appVersion: Environment.appVersion,
-                    platform: Environment.platform,
-                    device: Environment.device,
-                    locale: Environment.locale,
-                    country: Environment.country,
-                    configID: configID
-                )
+                guard case .active = state else { return nil }
+                let stamp = experiences.stamp(intent, now: now, newID: uuid)
+                return (uuid(), nextSequence(), stamp)
             }()
-
-            guard let envelope else {
+            guard let ordered else {
                 Diag.debug("`\(name)` not recorded — Wake.start(apiKey:) hasn't been called")
                 return
             }
-            sink.receive(envelope)
+
+            sink.receive(Envelope(
+                eventID: ordered.id,
+                type: type,
+                name: name,
+                properties: properties,
+                time: now,
+                screenTime: screenTime?.total(now: now) ?? 0,
+                eventSequence: ordered.sequence,
+                sdkVersion: Wake.sdkVersion,
+                stamp: ordered.stamp,
+                state: ordered.stamp.mark == nil ? nil : currentState(),
+                sessionID: sessions?.currentSessionID,
+                isSandbox: Environment.isSandbox,
+                osVersion: Environment.osVersion,
+                appVersion: Environment.appVersion,
+                platform: Environment.platform,
+                device: Environment.device,
+                locale: Environment.locale,
+                country: Environment.country
+            ))
         }
 
         // MARK: Helpers (lock held)

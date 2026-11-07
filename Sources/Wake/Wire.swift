@@ -21,20 +21,26 @@ enum Wire {
         let wireEvents: [[String: Any]] = events.map { e in
             var d: [String: Any] = [
                 "event_id": e.eventID,
+                "type": e.type.rawValue,
                 "name": e.name,
-                "client_ts": iso.string(from: e.clientTS),
+                "time": iso.string(from: e.time),
+                "screen_time": e.screenTime,
                 "event_sequence": e.eventSequence,
                 "is_sandbox": e.isSandbox,
-                "params": e.params.mapValues { $0.jsonObject },
             ]
-            if let s = e.sessionID { d["session_id"] = s }
-            if let o = e.osVersion { d["os_version"] = o }
-            if let a = e.appVersion { d["app_version"] = a }
-            if let p = e.platform { d["platform"] = p }
-            if let dev = e.device { d["device"] = dev }
-            if let l = e.locale { d["locale"] = l }
-            if let c = e.country { d["country"] = c }
-            if let cfg = e.configID { d["config_id"] = cfg }
+            if let v = e.experience { d["experience"] = v }
+            if let v = e.experienceID { d["experience_id"] = v }
+            if let v = e.parentID { d["parent_id"] = v }
+            if let v = e.mark { d["mark"] = v.rawValue }
+            if let v = object(e.properties) { d["properties"] = v }
+            if let v = object(e.state) { d["state"] = v }
+            if let v = e.sessionID { d["session_id"] = v }
+            if let v = e.appVersion { d["app_version"] = v }
+            if let v = e.platform { d["platform"] = v }
+            if let v = e.osVersion { d["os_version"] = v }
+            if let v = e.device { d["device"] = v }
+            if let v = e.locale { d["locale"] = v }
+            if let v = e.country { d["country"] = v }
             return d
         }
         let body: [String: Any] = [
@@ -47,5 +53,10 @@ enum Wire {
 
     static func erasureBody(installID: String) throws -> Data {
         try JSONSerialization.data(withJSONObject: ["install_id": installID])
+    }
+
+    private static func object(_ json: String?) -> Any? {
+        guard let data = json?.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
     }
 }

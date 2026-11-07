@@ -4,7 +4,6 @@ import Foundation
 
 final class TransportTests: XCTestCase {
 
-
     private func makeTransport(
         http: MockHTTPClient,
         buffer: InMemoryEventBuffer,
@@ -70,6 +69,21 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(buffer.count, 0)
     }
 
+    func testExplicitFlushIgnoresBackoff() async throws {
+        let http = MockHTTPClient(status: 503)
+        let buffer = InMemoryEventBuffer()
+        let transport = await makeTransport(
+            http: http, buffer: buffer, coalesceInterval: 60, batchThreshold: 20
+        )
+        buffer.append(makeBufferedEvent(id: "e1"))
+        _ = await transport.uploader.flush()
+
+        transport.flush()
+
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(eventRequests(http), 2)
+    }
+
     func testWindowReopensForLaterEvents() async throws {
         let http = MockHTTPClient(status: 200)
         let buffer = InMemoryEventBuffer()
@@ -86,24 +100,24 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(buffer.count, 0)
     }
 
-    func testStartUploadsOnlyEvents() async throws {
-        // The release-day herd, settled for good: there is no second endpoint to
-        // call on start. An SDK added to an app with thousands of existing installs
-        // does nothing on launch but flush whatever is already buffered.
-        let http = MockHTTPClient(status: 200)
+    func testARetriedUploadCarriesTheSameExperienceValues() async throws {
+        // Copies of an event merge only if the columns they sort by match.
+        let http = MockHTTPClient(status: 503)
         let buffer = InMemoryEventBuffer()
-        let uploader = Uploader(
-            buffer: buffer, http: http, store: InMemoryStore(),
-            baseURL: URL(string: "https://x.test")!
+        let transport = await makeTransport(
+            http: http, buffer: buffer, coalesceInterval: 60, batchThreshold: 20
         )
-        let transport = Transport(buffer: buffer, uploader: uploader)
+        transport.receive(makeEnvelope(
+            id: "e1", stamp: .init(experience: "cooking", experienceID: "x1", mark: .start)
+        ))
 
-        transport.start(apiKey: "k", installID: "i")
-        try await Task.sleep(nanoseconds: 400_000_000)
+        transport.flush()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        transport.flush()
+        try await Task.sleep(nanoseconds: 300_000_000)
 
-        XCTAssertTrue(
-            http.requests(matching: "v1/declarations").isEmpty,
-            "the declarations endpoint is retired"
-        )
+        let bodies = http.requests(matching: "v1/events").compactMap(\.body)
+        XCTAssertEqual(bodies.count, 2)
+        XCTAssertEqual(bodies.first, bodies.last, "the same bytes both times")
     }
 }

@@ -56,7 +56,7 @@ final class Transport: EventSink, TransportLifecycle, @unchecked Sendable {
     func start(apiKey: String, installID: String) {
         Task {
             await uploader.configure(apiKey: apiKey, installID: installID)
-            await uploader.flush()
+            await uploader.drain()
             await uploader.drainErasure()
         }
         startPump()
@@ -70,8 +70,37 @@ final class Transport: EventSink, TransportLifecycle, @unchecked Sendable {
         }
     }
 
+    /// The app is leaving the screen, so this is the last chance to upload before it's
+    /// suspended, possibly for good. It asks the system for time to finish, and ignores
+    /// any backoff delay.
     func flush() {
-        flushNow()
+        cancelWindow()
+        let writes = self.writes
+        let uploader = self.uploader
+        #if os(macOS)
+        // A Mac app isn't suspended for leaving the screen.
+        writes.async {
+            Task { await uploader.drain(force: true) }
+        }
+        #else
+        let finished = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Uploading analytics events") { expired in
+            // Called a second time, concurrently, if the system runs out of patience.
+            guard !expired else {
+                finished.signal()
+                return
+            }
+            // Hop through `writes` so any append already in flight is on the buffer
+            // before the uploader reads it.
+            writes.async {
+                Task {
+                    await uploader.drain(force: true)
+                    finished.signal()
+                }
+            }
+            finished.wait()
+        }
+        #endif
     }
 
     /// Flushes after `coalesceInterval`, unless a window is already open — a
@@ -88,16 +117,19 @@ final class Transport: EventSink, TransportLifecycle, @unchecked Sendable {
         }
     }
 
-    private func flushNow() {
-        lock.lock()
+    private func cancelWindow() {
+        lock.lock(); defer { lock.unlock() }
         bufferedSinceFlush = 0
         coalescing?.cancel()
         coalescing = nil
-        lock.unlock()
+    }
+
+    private func flushNow() {
+        cancelWindow()
         // Hop through `writes` so any append already in flight is on the buffer
         // before the uploader reads it.
         writes.async { [uploader] in
-            Task { await uploader.flush() }
+            Task { await uploader.drain() }
         }
     }
 

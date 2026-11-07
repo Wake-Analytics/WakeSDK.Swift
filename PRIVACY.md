@@ -24,8 +24,8 @@ are the same:
 **Why each:**
 
 - **User ID** — the `install_id` rides every event. It's an SDK-assigned account-level id, so it's *User ID*, not *Device ID* (which App Store Connect reserves for device-level identifiers like the IDFV/IDFA — Wake reads neither). "App Functionality" is listed alongside Analytics because the id also backs idempotency and the erasure beacon.
-- **Product Interaction** — automatic events (`$first_launch`, `$session_start`/`$session_end`) plus your declared custom events.
-- **Purchase History** — the fields of a Purchase Product property: `product_id`, `product_name`, `price`, `currency`, `period`, `product_type`, `is_trial`, and `transaction_id` when a transaction is passed. Only present if one of your events carries that property; if none does, you may drop this row.
+- **Product Interaction** — automatic events (`$firstLaunch`, `$appBackgrounded`) plus your own events and app state.
+- **Purchase History** — only if one of your events records a purchase, like its plan and price. If none does, you may drop this row.
 
 ## Environment context (adds no label row)
 
@@ -36,7 +36,11 @@ Every event also carries coarse context about the environment it was recorded in
 - **Platform, OS version, app version** have no corresponding data type — they're build/runtime facts, not personal data.
 - **Locale and region/country** come from `Locale.current` — the user's **Settings preference**, not a location measurement. Wake deliberately derives `country` from the locale region rather than from IP geolocation, so it is **not** *Location* data (which describes where the device physically is). It is therefore not declared as Coarse Location.
 
-Data types Wake does **not** collect (so it adds nothing to these on your label): Contact Info, Health & Fitness, Financial Info (beyond the purchase fields above), **Location** (see the region note above — locale/country are device *settings*, not location measurements), Sensitive Info, Contacts, User Content, Browsing/Search History, Diagnostics (crash/performance), and any advertising data.
+Data types Wake does **not** collect (so it adds nothing to these on your label): Contact Info, Health & Fitness, Financial Info (beyond the purchase fields above), **Location** (see the region note above — locale/country are device *settings*, not location measurements), Sensitive Info, Contacts, Browsing/Search History, Diagnostics (crash/performance), and any advertising data.
+
+## User Content
+
+Wake doesn't record text your users typed unless you log it. If you do, like a search term or a name, add **User Content → Other User Content** to your label, and Search History if it's a search term. Long personal writing, like journal entries, should never be recorded.
 
 ## Required-reason API
 
@@ -44,6 +48,6 @@ The manifest declares one:
 
 | API category | Reason | Why |
 |---|---|---|
-| `NSPrivacyAccessedAPICategoryUserDefaults` | **`CA92.1`** | The SDK reads/writes only its own state (install id, event sequence, session, upload bookkeeping) under the `app.realwake.` key prefix — i.e. access to info from the same app running the SDK. |
+| `NSPrivacyAccessedAPICategoryUserDefaults` | **`CA92.1`** | The SDK reads/writes only its own state (install id, event sequence, session, screen time) under the `app.realwake.` key prefix — i.e. access to info from the same app running the SDK. |
 
 No boot-time (`systemUptime`/`mach_absolute_time`), file-timestamp, or disk-space required-reason APIs are used, so none are declared.

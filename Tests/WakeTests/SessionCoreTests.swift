@@ -1,7 +1,7 @@
 import XCTest
 @testable import Wake
 
-/// Integration: Core wiring the session manager + app lifecycle into the record path.
+/// Integration: Core wiring sessions, screen time and the app lifecycle into the record path.
 final class SessionCoreTests: XCTestCase {
 
     private let t0 = Date(timeIntervalSince1970: 1000)
@@ -13,26 +13,23 @@ final class SessionCoreTests: XCTestCase {
         appLifecycle: (any AppLifecycleObserver)? = nil,
         lifecycle: TransportLifecycle? = nil
     ) -> Wake.Core {
-        let sessions = SessionManager(clock: clock, store: store, uuid: { UUID().uuidString })
-        return Wake.Core(
+        Wake.Core(
             store: store, clock: clock, sink: sink, lifecycle: lifecycle,
-            sessions: sessions, appLifecycle: appLifecycle, uuid: CountingUUID().next
+            sessions: SessionManager(store: store, uuid: { UUID().uuidString }),
+            screenTime: ScreenTime(store: store),
+            appLifecycle: appLifecycle, uuid: CountingUUID().next
         )
     }
 
-    func testStartEmitsSessionStartThenFirstLaunch() {
+    func testStartLogsOnlyFirstLaunch() {
         let sink = CollectingSink()
         let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink)
 
         core.start(apiKey: "k")
 
-        XCTAssertEqual(sink.received.map(\.name), ["$session_start", "$first_launch"])
-        let sid = sink.received.first?.sessionID
-        XCTAssertNotNil(sid)
-        XCTAssertEqual(sink.received.last?.sessionID, sid, "first_launch is in the same session")
-        // Envelope fields populated (this is a DEBUG test build → sandbox).
-        XCTAssertTrue(sink.received.first?.isSandbox == true)
-        XCTAssertNotNil(sink.received.first?.osVersion)
+        XCTAssertEqual(sink.received.map(\.name), ["$firstLaunch"])
+        XCTAssertEqual(sink.received.first?.type, .system)
+        XCTAssertNotNil(sink.received.first?.sessionID)
     }
 
     func testFirstLaunchOnlyOncePerInstall() {
@@ -40,15 +37,11 @@ final class SessionCoreTests: XCTestCase {
         makeCore(clock: ManualClock(date: t0), store: store, sink: CollectingSink())
             .start(apiKey: "k")
 
-        // Simulate a later relaunch (new Core, same store, past the session timeout).
         let sink2 = CollectingSink()
         makeCore(clock: ManualClock(date: t0.addingTimeInterval(10_000)), store: store, sink: sink2)
             .start(apiKey: "k")
 
-        let names = sink2.received.map(\.name)
-        XCTAssertFalse(names.contains("$first_launch"), "not a fresh install")
-        XCTAssertTrue(names.contains("$session_end"), "prior session timed out")
-        XCTAssertTrue(names.contains("$session_start"), "new session began")
+        XCTAssertTrue(sink2.received.isEmpty, "not a fresh install, and sessions log nothing")
     }
 
     func testEventsAreStampedWithCurrentSession() {
@@ -57,23 +50,9 @@ final class SessionCoreTests: XCTestCase {
         core.start(apiKey: "k")
         let sid = sink.received.first?.sessionID
 
-        core.record(name: "opened_paywall", params: [:])
+        core.record(type: .system, name: "saveSucceeded")
 
-        let last = sink.received.last
-        XCTAssertEqual(last?.name, "opened_paywall")
-        XCTAssertEqual(last?.sessionID, sid)
-    }
-
-    func testBackgroundTriggersFlush() {
-        let spy = SpyLifecycle()
-        let observer = ManualLifecycleObserver()
-        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(),
-                            sink: CollectingSink(), appLifecycle: observer, lifecycle: spy)
-        core.start(apiKey: "k")
-
-        observer.fireBackground()
-
-        XCTAssertEqual(spy.flushes, 1)
+        XCTAssertEqual(sink.received.last?.sessionID, sid)
     }
 
     func testForegroundAfterTimeoutStartsNewSession() {
@@ -82,13 +61,121 @@ final class SessionCoreTests: XCTestCase {
         let sink = CollectingSink()
         let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
         core.start(apiKey: "k")
+        let first = sink.received.first?.sessionID
 
         observer.fireBackground()
-        clock.date = t0.addingTimeInterval(2000)   // past the timeout
+        clock.date = t0.addingTimeInterval(2000)
+        observer.fireForeground()
+        core.record(type: .system, name: "saveSucceeded")
+
+        XCTAssertNotEqual(sink.received.last?.sessionID, first)
+    }
+
+    // MARK: $appBackgrounded
+
+    func testBackgroundingLogsTheEventThenFlushes() {
+        let spy = SpyLifecycle()
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink,
+                            appLifecycle: observer, lifecycle: spy)
+        core.start(apiKey: "k")
+
+        observer.fireBackground()
+
+        XCTAssertEqual(sink.received.last?.name, "$appBackgrounded")
+        XCTAssertEqual(sink.received.last?.type, .system)
+        XCTAssertEqual(spy.flushes, 1)
+    }
+
+    // Open the app, scroll for 20 minutes with nothing logged, close it.
+    func testASessionsLengthIsOneSubtraction() {
+        let clock = MutableClock(t0)
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+
+        core.log(TestView.recipeDetail, type: .view, nameSuffix: "Appeared")
+        clock.date = t0.addingTimeInterval(1200)
+        observer.fireBackground()
+
+        let rows = sink.received.suffix(2)
+        XCTAssertEqual(rows.map(\.name), ["recipeDetailAppeared", "$appBackgrounded"])
+        XCTAssertEqual(rows.first?.sessionID, rows.last?.sessionID)
+        XCTAssertEqual((rows.last?.screenTime ?? 0) - (rows.first?.screenTime ?? 0), 1200)
+    }
+
+    func testTimeInTheBackgroundDoesntCount() {
+        let clock = MutableClock(t0)
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+
+        clock.date = t0.addingTimeInterval(60)
+        observer.fireBackground()
+        clock.date = t0.addingTimeInterval(3660)
+        observer.fireForeground()
+        clock.date = t0.addingTimeInterval(3670)
+        core.record(type: .system, name: "saveSucceeded")
+
+        XCTAssertEqual(sink.received.last?.screenTime, 70)
+    }
+
+    func testALaunchInTheBackgroundIsntScreenTime() {
+        let clock = MutableClock(t0)
+        let observer = ManualLifecycleObserver()
+        observer.launchedInBackground = true
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+
+        clock.date = t0.addingTimeInterval(3600)
+        core.record(type: .system, name: "syncFailed")
+        XCTAssertEqual(sink.received.last?.screenTime, 0)
+
+        observer.fireForeground()
+        clock.date = t0.addingTimeInterval(3610)
+        core.record(type: .system, name: "syncFailed")
+        XCTAssertEqual(sink.received.last?.screenTime, 10, "counts once it's on screen")
+    }
+
+    func testAnOpenExperienceSurvivesAShortTripToTheBackground() {
+        let clock = MutableClock(t0)
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+
+        core.log(TestInteraction.startTimerTapped, type: .interaction, intent: .start("cooking"))
+        let id = sink.received.last?.stamp.experienceID
+        observer.fireBackground()
+        XCTAssertEqual(sink.received.last?.stamp.experienceID, id, "it happened during the attempt")
+
+        clock.date = t0.addingTimeInterval(60)
+        observer.fireForeground()
+        core.log(TestInteraction.finishCookingTapped, type: .interaction, intent: .end("cooking"))
+        XCTAssertEqual(sink.received.last?.stamp.experienceID, id)
+        XCTAssertEqual(sink.received.last?.stamp.mark, .end)
+    }
+
+    // MARK: After erasure
+
+    func testAfterDeleteDataLifecycleWritesNothing() {
+        let store = InMemoryStore()
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: store, sink: sink, appLifecycle: observer)
+        core.start(apiKey: "k")
+        core.deleteData()
+        store.set(nil, forKey: Keys.pendingErasureID)
+        let before = sink.received.count
+
+        observer.fireBackground()
         observer.fireForeground()
 
-        let starts = sink.received.filter { $0.name == "$session_start" }.count
-        XCTAssertEqual(starts, 2, "a second session began after the timeout")
-        XCTAssertTrue(sink.received.contains { $0.name == "$session_end" })
+        XCTAssertTrue(store.isEmpty, "nothing is written until there is consent again")
+        XCTAssertEqual(sink.received.count, before)
     }
 }

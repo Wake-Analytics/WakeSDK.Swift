@@ -2,6 +2,18 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
+## 0.10.0-alpha — 2026-11-07
+
+A new model, and a full break from earlier versions. It sends to Wake's new backend, so apps on 0.9.0 and earlier stay on the old one.
+
+- **Events are typed enums that log themselves.** `WakeInteraction.waterPlantTapped.log()` and `WakeView.plantDetail.log(.appeared)` replace `Wake.log(_:)` and the generated `WakeEvents.swift`. There's no generated code.
+- **Experiences.** `starts:` and `ends:` mark one attempt at something, and the SDK applies its ID to the events in between, with nesting and closing on its own.
+- **App state.** `Wake.state` provides values attached to every event that starts or ends an experience.
+- **Screen time is on every event,** as a running total. Screen-time properties, `Wake.productParamIDs` and carried values are gone.
+- **Automatic events are `$firstLaunch` and `$appBackgrounded`.** `$session_start` and `$session_end` are gone, and every event still carries a session ID.
+- **The event buffer appends to a file with a size cap,** so a large queue no longer slows logging. Failed uploads now wait out their retry delay, and the last upload as the app leaves the screen asks the system for time to finish.
+- **Screen time ignores crashes and launches in the background.**
+
 ## 0.9.0 — 2026-10-24
 
 - **Screen time counts from events.** A screen-time property's From is now an event — any you designed, or App install (`$first_launch`) and Session start (`$session_start`) — and counts from the latest time it was logged. `Wake.mark(_:)` and `Wake.StartingPoint` are gone: the events you already log are the starting lines. Regenerate `WakeEvents.swift` in Wake and remove your `Wake.mark` calls.

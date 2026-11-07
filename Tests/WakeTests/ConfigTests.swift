@@ -11,7 +11,7 @@ final class ConfigTests: XCTestCase {
     func testDefaultHostIsPinned() {
         // Baked into every consumer binary and unchangeable for builds already
         // shipped — changing it should be deliberate, not incidental.
-        XCTAssertEqual(Wake.Config.defaultBaseURL.absoluteString, "https://ingest.realwake.app")
+        XCTAssertEqual(Wake.Config.defaultBaseURL.absoluteString, "https://wake-ingest-2.andgordydev.workers.dev")
     }
 
     func testEnvironmentWins() {

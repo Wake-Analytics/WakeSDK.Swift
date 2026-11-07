@@ -14,7 +14,7 @@ extension Wake {
         Core.shared.debugResetIdentity()
     }
 
-    /// Pins the subject to `id`, so the next `start` resumes it with no `$first_launch`.
+    /// Pins the subject to `id`, so the next `start` resumes it with no `$firstLaunch`.
     public static func debugSetInstallID(_ id: String) {
         Core.shared.debugSetInstallID(id)
     }

@@ -2,17 +2,30 @@ import Foundation
 
 extension Wake {
 
+    enum EventType: String, Codable, Sendable {
+        case interaction, view, system
+    }
+
     /// An event as it leaves the logging core, headed for a sink.
     struct Envelope: Sendable, Equatable {
-        /// Idempotency key; ingest dedupes on it.
+        /// Idempotency key; ingest merges copies on it.
         let eventID: String
-        /// snake_case event type id.
+        let type: EventType
         let name: String
-        let params: [String: ParamValue]
-        let clientTS: Date
+        /// A JSON object, or nil when there are none.
+        let properties: String?
+        let time: Date
+        /// Running foreground seconds for this install.
+        let screenTime: TimeInterval
         /// Monotonic per device; the ordering authority.
         let eventSequence: Int
         let sdkVersion: String
+
+        /// Set as the event is logged and stored with it, so a retried upload carries the
+        /// same values and its copies merge.
+        var stamp: ExperienceStamp
+        /// A JSON object, set only on rows that start or end an experience.
+        var state: String?
 
         var sessionID: String?
         var isSandbox: Bool
@@ -22,16 +35,18 @@ extension Wake {
         var device: String?
         var locale: String?
         var country: String?
-        /// The generated file's configuration id; nil for automatic events.
-        var configID: String?
 
         init(
             eventID: String,
+            type: EventType,
             name: String,
-            params: [String: ParamValue],
-            clientTS: Date,
+            properties: String? = nil,
+            time: Date,
+            screenTime: TimeInterval,
             eventSequence: Int,
             sdkVersion: String,
+            stamp: ExperienceStamp = .none,
+            state: String? = nil,
             sessionID: String? = nil,
             isSandbox: Bool = false,
             osVersion: String? = nil,
@@ -39,15 +54,18 @@ extension Wake {
             platform: String? = nil,
             device: String? = nil,
             locale: String? = nil,
-            country: String? = nil,
-            configID: String? = nil
+            country: String? = nil
         ) {
             self.eventID = eventID
+            self.type = type
             self.name = name
-            self.params = params
-            self.clientTS = clientTS
+            self.properties = properties
+            self.time = time
+            self.screenTime = screenTime
             self.eventSequence = eventSequence
             self.sdkVersion = sdkVersion
+            self.stamp = stamp
+            self.state = state
             self.sessionID = sessionID
             self.isSandbox = isSandbox
             self.osVersion = osVersion
@@ -56,7 +74,6 @@ extension Wake {
             self.device = device
             self.locale = locale
             self.country = country
-            self.configID = configID
         }
     }
 }

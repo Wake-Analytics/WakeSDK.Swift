@@ -1,6 +1,6 @@
 import Foundation
 
-/// Persistent key/value seam. Everything the SDK writes to disk goes through it.
+/// Persistent key/value seam. Everything the SDK writes to UserDefaults goes through it.
 protocol KeyValueStore: AnyObject, Sendable {
     func string(forKey key: String) -> String?
     func set(_ value: String?, forKey key: String)
@@ -16,7 +16,6 @@ enum Keys {
     static let pendingErasureID = prefix + "pendingErasureInstallID"
     static let session = prefix + "session"
     static let screenTime = prefix + "screenTime"
-    static let carried = prefix + "carried"
 }
 
 final class UserDefaultsStore: KeyValueStore, @unchecked Sendable {

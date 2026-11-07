@@ -2,7 +2,7 @@ import Foundation
 
 extension Wake {
     enum Config {
-        static let defaultBaseURL = URL(string: "https://ingest.realwake.app")!
+        static let defaultBaseURL = URL(string: "https://wake-ingest-2.andgordydev.workers.dev")!
 
         /// Env var or Info.plist key that overrides the ingest host.
         static let overrideKey = "WAKE_INGEST_URL"

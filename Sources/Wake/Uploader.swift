@@ -7,6 +7,7 @@ extension Wake {
         case empty
         case sent(Int)
         case retained
+        case backingOff
         case held
         case dropped(Int)
     }
@@ -27,6 +28,7 @@ actor Uploader {
     private var installID: String?
     private var holdUntilRestart = false
     private var attempt = 0
+    private var nextAttempt: Date?
 
     var pendingDelay: TimeInterval { backoff.delay(forAttempt: attempt) }
 
@@ -49,22 +51,35 @@ actor Uploader {
     /// Stops event uploads, keeping the api key so the erasure beacon can still send.
     func deactivate() {
         installID = nil
-        attempt = 0
+        succeeded()
     }
 
     func configure(apiKey: String, installID: String) {
         self.apiKey = apiKey
         self.installID = installID
         self.holdUntilRestart = false
-        self.attempt = 0
+        succeeded()
     }
 
     // MARK: Events
 
+    /// Sends full batches until the queue is empty or a flush stops short.
+    func drain(force: Bool = false) async {
+        var ignoringBackoff = force
+        while case .sent(batchLimit) = await flush(force: ignoringBackoff) {
+            ignoringBackoff = false
+        }
+    }
+
+    /// Sends one batch. After a failure this waits out the backoff delay, unless `force`
+    /// says this is the last chance before the app is suspended.
     @discardableResult
-    func flush(now: Date = Date()) async -> Wake.FlushOutcome {
+    func flush(now: Date = Date(), force: Bool = false) async -> Wake.FlushOutcome {
         guard let apiKey, let installID, !holdUntilRestart else {
             return .notConfigured
+        }
+        if !force, let nextAttempt, now < nextAttempt {
+            return .backingOff
         }
         let events = buffer.peek(limit: batchLimit)
         guard !events.isEmpty else { return .empty }
@@ -75,7 +90,7 @@ actor Uploader {
                 installID: installID, sdkVersion: sdkVersion, events: events
             )
         } catch {
-            attempt += 1
+            failed(now: now)
             return .retained
         }
 
@@ -87,11 +102,11 @@ actor Uploader {
             switch HTTPPolicy.classify(resp.status) {
             case .success:
                 buffer.remove(ids: events.map(\.eventID))
-                attempt = 0
+                succeeded()
                 Diag.debug("uploaded \(events.count) event(s)")
                 return .sent(events.count)
             case .retry:
-                attempt += 1
+                failed(now: now)
                 Diag.debug("ingest returned HTTP \(resp.status) — \(events.count) event(s) retained, retrying in \(Int(pendingDelay))s")
                 return .retained
             case .hold:
@@ -100,15 +115,25 @@ actor Uploader {
                 return .held
             case .dropPermanent:
                 buffer.remove(ids: events.map(\.eventID))
-                attempt = 0
+                succeeded()
                 Diag.error("ingest permanently rejected \(events.count) event(s) (HTTP \(resp.status)) — dropped")
                 return .dropped(events.count)
             }
         } catch {
-            attempt += 1
+            failed(now: now)
             Diag.debug("upload failed (\(error.localizedDescription)) — \(events.count) event(s) retained, retrying in \(Int(pendingDelay))s")
             return .retained
         }
+    }
+
+    private func succeeded() {
+        attempt = 0
+        nextAttempt = nil
+    }
+
+    private func failed(now: Date) {
+        attempt += 1
+        nextAttempt = now.addingTimeInterval(pendingDelay)
     }
 
     // MARK: Erasure

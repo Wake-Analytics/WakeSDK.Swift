@@ -5,6 +5,9 @@ protocol AppLifecycleObserver: AnyObject, Sendable {
     var onBackground: (() -> Void)? { get set }
     func start()
     func stop()
+    /// Runs `body` if the app is on screen right now, as opposed to launched in the
+    /// background. A later foreground transition arrives through `onForeground`.
+    func whenInForeground(_ body: @escaping () -> Void)
 }
 
 #if canImport(UIKit)
@@ -38,5 +41,31 @@ final class SystemLifecycleObserver: AppLifecycleObserver, @unchecked Sendable {
     func stop() {
         tokens.forEach { NotificationCenter.default.removeObserver($0) }
         tokens = []
+    }
+
+    func whenInForeground(_ body: @escaping () -> Void) {
+        let check = {
+            let inBackground = MainActor.assumeIsolated { Self.isInBackground }
+            if !inBackground { body() }
+        }
+        if Thread.isMainThread {
+            check()
+        } else {
+            DispatchQueue.main.async(execute: check)
+        }
+    }
+
+    @MainActor
+    private static var isInBackground: Bool {
+        #if canImport(UIKit)
+        // `UIApplication.shared` doesn't compile in an app extension, which can link
+        // this package. There it's nil here, and an extension counts as on screen.
+        let app = (UIApplication.self as AnyObject).value(forKey: "sharedApplication") as? UIApplication
+        return app?.applicationState == .background
+        #elseif canImport(AppKit)
+        return !NSApplication.shared.isActive
+        #else
+        return false
+        #endif
     }
 }

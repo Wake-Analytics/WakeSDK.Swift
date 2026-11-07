@@ -8,73 +8,64 @@ final class WireTests: XCTestCase {
         (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
+    private func firstEvent(_ envelope: Wake.Envelope) throws -> [String: Any] {
+        let body = try Wire.eventsBody(installID: "inst-1", sdkVersion: "0.1.0", events: [BufferedEvent(envelope)])
+        return try XCTUnwrap((json(body)["events"] as? [[String: Any]])?.first)
+    }
+
     func testEventsBodyShape() throws {
-        let env = makeEnvelope(id: "e1", name: "used_search", seq: 7,
-                               params: ["query": .string("cats"), "results": .int(2), "on": .bool(true)])
         let data = try Wire.eventsBody(
-            installID: "inst-1", sdkVersion: "0.1.0", events: [BufferedEvent(env)]
+            installID: "inst-1", sdkVersion: "0.1.0", events: [makeBufferedEvent(id: "e1")]
         )
         let obj = json(data)
         XCTAssertEqual(obj["install_id"] as? String, "inst-1")
         XCTAssertEqual(obj["sdk_version"] as? String, "0.1.0")
         XCTAssertEqual(Set(obj.keys), ["install_id", "sdk_version", "events"],
                        "the batch carries these three and nothing else")
-
-        let events = obj["events"] as? [[String: Any]]
-        let e = try XCTUnwrap(events?.first)
-        XCTAssertEqual(e["event_id"] as? String, "e1")
-        XCTAssertEqual(e["name"] as? String, "used_search")
-        XCTAssertEqual(e["event_sequence"] as? Int, 7)
-        XCTAssertEqual(e["is_sandbox"] as? Bool, false)
-        XCTAssertNil(e["session_id"], "omitted when nil")
-
-        let params = e["params"] as? [String: Any]
-        XCTAssertEqual(params?["query"] as? String, "cats")
-        XCTAssertEqual(params?["results"] as? Int, 2)          // number, not tagged
-        XCTAssertEqual(params?["on"] as? Bool, true)           // real bool, not 0/1
     }
 
-    func testEventsBodyEnvironmentFields() throws {
-        // Present → serialized under snake_case keys.
-        let full = Wake.Envelope(
-            eventID: "e1", name: "used_search", params: [:],
-            clientTS: Date(timeIntervalSince1970: 0), eventSequence: 1,
-            sdkVersion: "0.1.0",
-            osVersion: "18.2.0", appVersion: "3.4.1",
-            platform: "ios", device: "iPhone16,2", locale: "en-US", country: "US",
-            configID: "a1b2c3d4e5f6"
-        )
-        let e = try XCTUnwrap((json(try Wire.eventsBody(
-            installID: "i", sdkVersion: "0.1.0", events: [BufferedEvent(full)]
-        ))["events"] as? [[String: Any]])?.first)
+    // Field for field what ingest's validation reads.
+    func testEveryField() throws {
+        let e = try firstEvent(Wake.Envelope(
+            eventID: "e1", type: .view, name: "tipsAppeared", properties: #"{"source":"menu","count":2,"on":true}"#,
+            time: Date(timeIntervalSince1970: 1.5), screenTime: 42.5, eventSequence: 7, sdkVersion: "0.1.0",
+            stamp: .init(experience: "tips", experienceID: "x44", parentID: "x812", mark: .start),
+            state: #"{"saved_recipes":12}"#, sessionID: "s1", isSandbox: true, osVersion: "18.2.0",
+            appVersion: "3.4.1", platform: "ios", device: "iPhone16,2", locale: "en-US", country: "US"
+        ))
+
+        XCTAssertEqual(e["event_id"] as? String, "e1")
+        XCTAssertEqual(e["type"] as? String, "view")
+        XCTAssertEqual(e["name"] as? String, "tipsAppeared")
+        XCTAssertEqual(e["time"] as? String, "1970-01-01T00:00:01.500Z", "keeps milliseconds")
+        XCTAssertEqual(e["screen_time"] as? Double, 42.5)
+        XCTAssertEqual(e["event_sequence"] as? Int, 7)
+        XCTAssertEqual(e["is_sandbox"] as? Bool, true)
+        XCTAssertEqual(e["experience"] as? String, "tips")
+        XCTAssertEqual(e["experience_id"] as? String, "x44")
+        XCTAssertEqual(e["parent_id"] as? String, "x812")
+        XCTAssertEqual(e["mark"] as? String, "start")
+        XCTAssertEqual(e["session_id"] as? String, "s1")
         XCTAssertEqual(e["os_version"] as? String, "18.2.0")
         XCTAssertEqual(e["app_version"] as? String, "3.4.1")
         XCTAssertEqual(e["platform"] as? String, "ios")
         XCTAssertEqual(e["device"] as? String, "iPhone16,2")
         XCTAssertEqual(e["locale"] as? String, "en-US")
         XCTAssertEqual(e["country"] as? String, "US")
-        XCTAssertEqual(e["config_id"] as? String, "a1b2c3d4e5f6")
 
-        // Absent → keys omitted (server tolerates omission).
-        let bare = try XCTUnwrap((json(try Wire.eventsBody(
-            installID: "i", sdkVersion: "0.1.0",
-            events: [BufferedEvent(makeEnvelope(id: "e2", name: "x"))]
-        ))["events"] as? [[String: Any]])?.first)
-        for key in ["platform", "device", "locale", "country", "config_id"] {
-            XCTAssertNil(bare[key], "\(key) omitted when nil")
-        }
+        let properties = e["properties"] as? [String: Any]
+        XCTAssertEqual(properties?["source"] as? String, "menu")
+        XCTAssertEqual(properties?["count"] as? Int, 2)   // a number, not text
+        XCTAssertEqual(properties?["on"] as? Bool, true)  // a real bool
+        XCTAssertEqual((e["state"] as? [String: Any])?["saved_recipes"] as? Int, 12)
     }
 
-    func testClientTimestampKeepsMilliseconds() throws {
-        let env = Wake.Envelope(
-            eventID: "e1", name: "used_search", params: [:],
-            clientTS: Date(timeIntervalSince1970: 1.5), eventSequence: 1,
-            sdkVersion: "0.1.0"
-        )
-        let e = try XCTUnwrap((json(try Wire.eventsBody(
-            installID: "i", sdkVersion: "0.1.0", events: [BufferedEvent(env)]
-        ))["events"] as? [[String: Any]])?.first)
-        XCTAssertEqual(e["client_ts"] as? String, "1970-01-01T00:00:01.500Z")
+    func testAbsentFieldsAreLeftOut() throws {
+        let e = try firstEvent(makeEnvelope(id: "e2"))
+        for key in ["experience", "experience_id", "parent_id", "mark", "properties", "state",
+                    "session_id", "platform", "device", "locale", "country"] {
+            XCTAssertNil(e[key], "\(key) omitted when nil")
+        }
     }
 
     func testErasureBodyShape() throws {
@@ -94,6 +85,7 @@ final class BackoffTests: XCTestCase {
         XCTAssertEqual(HTTPPolicy.classify(403), .hold)
         XCTAssertEqual(HTTPPolicy.classify(400), .dropPermanent)
         XCTAssertEqual(HTTPPolicy.classify(413), .dropPermanent)
+        XCTAssertEqual(HTTPPolicy.classify(422), .dropPermanent)
     }
 
     func testDelayMonotonicAndCapped() {

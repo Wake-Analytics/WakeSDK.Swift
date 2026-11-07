@@ -1,6 +1,43 @@
 import Foundation
 @testable import Wake
 
+// A made-up recipe app's events.
+enum TestExperience: String, ExperienceKey {
+    case cooking, tips, paywall
+    case renamedSharing = "sharing"
+}
+
+enum TestInteraction: InteractionEvent {
+    typealias Experience = TestExperience
+    case startTimerTapped, finishCookingTapped, finishTipsTapped
+    case unitsPicked(units: String)
+    case filtered(kindOfDish: String, count: Int, active: Bool)
+    case unlabeled(String)
+    case optional(note: String?)
+    case listed(tags: [String])
+    case nested(detail: TestDetail)
+    case dated(at: Date)
+    case broken(amount: Double)
+}
+
+struct TestDetail: Encodable { let name: String }
+
+enum TestView: ViewEvent {
+    typealias Experience = TestExperience
+    case recipeDetail, tips
+}
+
+enum TestSystem: SystemEvent {
+    typealias Experience = TestExperience
+    case saveSucceeded
+    case purchaseSucceeded(plan: String, price: Double)
+}
+
+struct TestState: Encodable {
+    let savedRecipes: Int
+    let plan: String
+}
+
 /// In-memory store so tests can inspect exactly what the SDK persisted.
 final class InMemoryStore: KeyValueStore, @unchecked Sendable {
     private(set) var strings: [String: String] = [:]
@@ -18,7 +55,6 @@ final class InMemoryStore: KeyValueStore, @unchecked Sendable {
     }
 }
 
-/// Fixed clock for deterministic `client_ts`.
 final class MutableClock: Clock, @unchecked Sendable {
     var date: Date
     init(_ date: Date) { self.date = date }
@@ -39,13 +75,21 @@ final class CountingUUID {
     }
 }
 
-final class CollectingSink: EventSink {
-    private(set) var received: [Wake.Envelope] = []
-    func receive(_ envelope: Wake.Envelope) { received.append(envelope) }
+final class CollectingSink: EventSink, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _received: [Wake.Envelope] = []
+    var received: [Wake.Envelope] {
+        lock.lock(); defer { lock.unlock() }
+        return _received
+    }
+    func receive(_ envelope: Wake.Envelope) {
+        lock.lock(); defer { lock.unlock() }
+        _received.append(envelope)
+    }
 }
 
-/// Sink that also fires a callback per envelope — for awaiting the async
-/// `$first_launch` origin path with an XCTestExpectation.
+/// Sink that also fires a callback per envelope, for awaiting the async `$firstLaunch`
+/// origin path with an XCTestExpectation.
 final class ClosureSink: EventSink, @unchecked Sendable {
     private let lock = NSLock()
     private var _received: [Wake.Envelope] = []
@@ -66,7 +110,7 @@ final class ClosureSink: EventSink, @unchecked Sendable {
     }
 }
 
-/// Returns a fixed origin date (or nil) for the `$first_launch` origin path.
+/// Returns a fixed origin date (or nil) for the `$firstLaunch` origin path.
 struct StubAppOrigin: AppOriginSource {
     let date: Date?
     func originalDownloadDate() async -> Date? { date }
@@ -89,11 +133,12 @@ final class InMemoryEventBuffer: EventBuffer, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         events = []
     }
-
     func remove(ids: [String]) {
         lock.lock(); defer { lock.unlock() }
         let drop = Set(ids)
-        events.removeAll { drop.contains($0.eventID) }
+        while let first = events.first, drop.contains(first.eventID) {
+            events.removeFirst()
+        }
     }
     var count: Int {
         lock.lock(); defer { lock.unlock() }
@@ -140,18 +185,20 @@ struct MockNetworkError: Error {}
 
 func makeEnvelope(
     id: String,
-    name: String = "opened_paywall",
+    name: String = "saveSucceeded",
     seq: Int = 1,
-    params: [String: Wake.ParamValue] = [:]
+    stamp: Wake.ExperienceStamp = .none,
+    properties: String? = nil,
+    state: String? = nil
 ) -> Wake.Envelope {
     Wake.Envelope(
-        eventID: id, name: name, params: params,
-        clientTS: Date(timeIntervalSince1970: 0), eventSequence: seq,
-        sdkVersion: "0.1.0"
+        eventID: id, type: .system, name: name, properties: properties,
+        time: Date(timeIntervalSince1970: 0), screenTime: 0, eventSequence: seq,
+        sdkVersion: "0.1.0", stamp: stamp, state: state
     )
 }
 
-func makeBufferedEvent(id: String, name: String = "opened_paywall", seq: Int = 1) -> BufferedEvent {
+func makeBufferedEvent(id: String, name: String = "saveSucceeded", seq: Int = 1) -> BufferedEvent {
     BufferedEvent(makeEnvelope(id: id, name: name, seq: seq))
 }
 
@@ -159,7 +206,6 @@ func makeBufferedEvent(id: String, name: String = "opened_paywall", seq: Int = 1
 final class SpyLifecycle: TransportLifecycle, @unchecked Sendable {
     private(set) var started: [(apiKey: String, installID: String)] = []
     private(set) var erasures: [String] = []
-
     private(set) var flushes = 0
 
     func start(apiKey: String, installID: String) {
@@ -177,11 +223,12 @@ final class SpyLifecycle: TransportLifecycle, @unchecked Sendable {
 final class ManualLifecycleObserver: AppLifecycleObserver, @unchecked Sendable {
     var onForeground: (() -> Void)?
     var onBackground: (() -> Void)?
+    var launchedInBackground = false
     func start() {}
     func stop() {}
+    func whenInForeground(_ body: @escaping () -> Void) {
+        if !launchedInBackground { body() }
+    }
     func fireForeground() { onForeground?() }
     func fireBackground() { onBackground?() }
 }
-
-/// The vocabulary version a test build reports. Any integer will do — the SDK
-/// carries the number and holds no opinion about it.

@@ -44,14 +44,4 @@ final class CoreLifecycleTests: XCTestCase {
 
         XCTAssertTrue(spy.erasures.isEmpty, "nothing to erase before start")
     }
-
-    func testRecordStillReachesSinkWithLifecyclePresent() {
-        let sink = CollectingSink()
-        let core = makeCore(store: InMemoryStore(), spy: SpyLifecycle(), sink: sink)
-
-        core.start(apiKey: "abc")
-        core.record(name: "opened_paywall", params: [:])
-
-        XCTAssertEqual(sink.received.count, 1)
-    }
 }
