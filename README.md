@@ -15,7 +15,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha")),
+    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.2")),
 ]
 ```
 
@@ -94,7 +94,7 @@ WakeInteraction.finishRepottingTapped.log(ends: .repotting)
 
 - **Every event in between shares the attempt's ID.** A start while another experience is open nests inside it.
 - **An end closes its experience,** and any still open inside it, which count as unfinished.
-- **The app being killed, or 30 minutes with no events,** closes experiences as unfinished.
+- **The app being killed, or 30 minutes with no interactions or views,** closes experiences as unfinished. System events can happen with nobody looking, so they don't keep one open.
 - **A call takes `starts:` or `ends:`,** never both. A start for an experience that's already open, or an end for one that isn't, logs a plain event.
 - **The string value is the permanent key.** If you rename a case, keep the old key: `case replanting = "repotting"`.
 

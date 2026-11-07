@@ -2,6 +2,10 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
+## 0.10.0-alpha.2 — 2026-11-07
+
+- **Only interactions and views keep an experience open.** System events can happen with nobody looking, so a sync that keeps failing no longer holds a forgotten experience open past 30 minutes.
+
 ## 0.10.0-alpha — 2026-11-07
 
 A new model, and a full break from earlier versions. It sends to Wake's new backend, so apps on 0.9.0 and earlier stay on the old one.

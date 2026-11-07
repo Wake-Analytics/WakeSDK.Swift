@@ -35,18 +35,24 @@ struct ExperienceTracker {
     }
 
     private var stack: [Open] = []
-    private var lastEvent: Date?
+    private var lastActivity: Date?
 
+    /// `countsAsActivity` is false for system events, which can happen with nobody looking, so
+    /// a sync that keeps failing can't hold a forgotten experience open. A system event that
+    /// starts or ends an experience still counts, because it's part of that attempt.
     mutating func stamp(
         _ intent: Wake.ExperienceIntent?,
         now: Date,
+        countsAsActivity: Bool = true,
         newID: () -> String
     ) -> Wake.ExperienceStamp {
         // Checked as each event arrives, so nothing runs on a timer.
-        if let lastEvent, now.timeIntervalSince(lastEvent) > Self.timeout {
+        if let lastActivity, now.timeIntervalSince(lastActivity) > Self.timeout {
             stack = []
         }
-        lastEvent = now
+        if countsAsActivity || intent != nil {
+            lastActivity = now
+        }
 
         switch intent {
         case .start(let key) where !stack.contains { $0.key == key }:

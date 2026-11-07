@@ -12,8 +12,12 @@ final class ExperienceTrackerTests: XCTestCase {
         ids = CountingUUID()
     }
 
-    private func stamp(_ intent: Wake.ExperienceIntent? = nil, at seconds: TimeInterval = 0) -> Wake.ExperienceStamp {
-        tracker.stamp(intent, now: t0.addingTimeInterval(seconds), newID: ids.next)
+    private func stamp(
+        _ intent: Wake.ExperienceIntent? = nil,
+        at seconds: TimeInterval = 0,
+        system: Bool = false
+    ) -> Wake.ExperienceStamp {
+        tracker.stamp(intent, now: t0.addingTimeInterval(seconds), countsAsActivity: !system, newID: ids.next)
     }
 
     func testAnEventOutsideAnyExperienceHasNoStamp() {
@@ -85,6 +89,34 @@ final class ExperienceTrackerTests: XCTestCase {
         _ = stamp(.start("cooking"), at: 0)
         _ = stamp(at: ExperienceTracker.timeout - 1)
         XCTAssertEqual(stamp(at: ExperienceTracker.timeout * 2 - 2).experienceID, "id-1")
+    }
+
+    func testSystemEventsDontKeepAnExperienceOpen() {
+        _ = stamp(.start("cooking"), at: 0)
+        for minute in stride(from: 10.0, through: 50.0, by: 10.0) {
+            _ = stamp(at: minute * 60, system: true)
+        }
+        XCTAssertEqual(stamp(at: 51 * 60), .none, "a sync failing every 10 minutes isn't someone cooking")
+    }
+
+    func testASystemEventInsideTheWindowStillGetsTheID() {
+        _ = stamp(.start("cooking"), at: 0)
+        XCTAssertEqual(stamp(at: 60, system: true).experienceID, "id-1")
+    }
+
+    func testASystemEventAfterTheTimeoutGetsNoID() {
+        _ = stamp(.start("cooking"), at: 0)
+        XCTAssertEqual(stamp(at: ExperienceTracker.timeout + 1, system: true), .none)
+    }
+
+    func testASystemEventThatStartsAnExperienceCounts() {
+        _ = stamp(.start("paywall"), at: 0, system: true)
+        XCTAssertEqual(stamp(at: ExperienceTracker.timeout - 1).experienceID, "id-1", "it started the clock")
+    }
+
+    func testASystemEventThatEndsAnExperienceStillEndsIt() {
+        _ = stamp(.start("paywall"), at: 0)
+        XCTAssertEqual(stamp(.end("paywall"), at: 60, system: true).mark, .end)
     }
 
     func testAStartAfterTheTimeoutIsANewAttempt() {

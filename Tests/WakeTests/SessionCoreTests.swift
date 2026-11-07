@@ -160,6 +160,21 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertEqual(sink.received.last?.stamp.mark, .end)
     }
 
+    func testABackgroundSyncDoesntKeepAForgottenExperienceOpen() {
+        let clock = MutableClock(t0)
+        let sink = CollectingSink()
+        let core = makeCore(clock: clock, store: InMemoryStore(), sink: sink)
+        core.start(apiKey: "k")
+        core.log(TestInteraction.startTimerTapped, type: .interaction, intent: .start("cooking"))
+
+        for minute in stride(from: 10.0, through: 40.0, by: 10.0) {
+            clock.date = t0.addingTimeInterval(minute * 60)
+            core.log(TestSystem.saveSucceeded, type: .system)
+        }
+
+        XCTAssertNil(sink.received.last?.stamp.experienceID, "closed 30 minutes after the last real activity")
+    }
+
     // MARK: After erasure
 
     func testAfterDeleteDataLifecycleWritesNothing() {

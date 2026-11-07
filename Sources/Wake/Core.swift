@@ -256,7 +256,7 @@ extension Wake {
                 lock.lock()
                 defer { lock.unlock() }
                 guard case .active = state else { return nil }
-                let stamp = experiences.stamp(intent, now: now, newID: uuid)
+                let stamp = experiences.stamp(intent, now: now, countsAsActivity: type != .system, newID: uuid)
                 return (uuid(), nextSequence(), stamp)
             }()
             guard let ordered else {
