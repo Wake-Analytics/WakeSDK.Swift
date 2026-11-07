@@ -118,6 +118,8 @@ final class TransportTests: XCTestCase {
 
         let bodies = http.requests(matching: "v1/events").compactMap(\.body)
         XCTAssertEqual(bodies.count, 2)
-        XCTAssertEqual(bodies.first, bodies.last, "the same bytes both times")
+        // Compared as JSON, because a dictionary's keys can serialize in any order.
+        let parsed = try bodies.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? NSDictionary) }
+        XCTAssertEqual(parsed.first, parsed.last, "the same values both times")
     }
 }
