@@ -87,7 +87,7 @@ actor Uploader {
         let body: Data
         do {
             body = try Wire.eventsBody(
-                installID: installID, sdkVersion: sdkVersion, events: events
+                installID: installID, sdkVersion: sdkVersion, events: events, sentAt: now
             )
         } catch {
             failed(now: now)

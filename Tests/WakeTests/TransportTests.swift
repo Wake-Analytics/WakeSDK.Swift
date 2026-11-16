@@ -120,6 +120,9 @@ final class TransportTests: XCTestCase {
         XCTAssertEqual(bodies.count, 2)
         // Compared as JSON, because a dictionary's keys can serialize in any order.
         let parsed = try bodies.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? NSDictionary) }
-        XCTAssertEqual(parsed.first, parsed.last, "the same values both times")
+        // Each upload says when it left, so only that differs between the two.
+        let events = try parsed.map { try XCTUnwrap($0["events"] as? NSArray) }
+        XCTAssertEqual(events.first, events.last, "the same values both times")
+        XCTAssertNotEqual(parsed.first?["sent_at"] as? String, parsed.last?["sent_at"] as? String, "each upload has its own sending time")
     }
 }

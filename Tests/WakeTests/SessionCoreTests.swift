@@ -88,6 +88,24 @@ final class SessionCoreTests: XCTestCase {
         XCTAssertNotNil(rows.first?.sessionID)
     }
 
+    @MainActor
+    func testComingToTheScreenCarriesTheAppsState() {
+        let observer = ManualLifecycleObserver()
+        let sink = CollectingSink()
+        let core = makeCore(clock: ManualClock(date: t0), store: InMemoryStore(), sink: sink, appLifecycle: observer)
+        var saved = 3
+        core.setStateProvider { #"{"saved_recipes":\#(saved)}"# }
+
+        core.start(apiKey: "k")
+        observer.fireBackground()
+        saved = 4
+        observer.fireForeground()
+
+        let rows = sink.received.filter { $0.name == "$appForegrounded" }
+        XCTAssertEqual(rows.map(\.state), [#"{"saved_recipes":3}"#, #"{"saved_recipes":4}"#], "read afresh on each visit")
+        XCTAssertNil(sink.received.first { $0.name == "$appBackgrounded" }?.state, "leaving carries none")
+    }
+
     func testBecomingActiveWithoutLeavingLogsNothing() {
         let observer = ManualLifecycleObserver()
         let sink = CollectingSink()

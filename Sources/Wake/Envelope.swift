@@ -24,7 +24,8 @@ extension Wake {
         /// Set as the event is logged and stored with it, so a retried upload carries the
         /// same values and its copies merge.
         var stamp: ExperienceStamp
-        /// A JSON object, set only on rows that start or end an experience.
+        /// A JSON object, set only on rows that start or end an experience, and on
+        /// `$appForegrounded`.
         var state: String?
 
         var sessionID: String?
@@ -33,6 +34,8 @@ extension Wake {
         var appVersion: String?
         var platform: String?
         var device: String?
+        var deviceType: String?
+        var screenWidth: Int?
         var locale: String?
         var country: String?
 
@@ -53,6 +56,8 @@ extension Wake {
             appVersion: String? = nil,
             platform: String? = nil,
             device: String? = nil,
+            deviceType: String? = nil,
+            screenWidth: Int? = nil,
             locale: String? = nil,
             country: String? = nil
         ) {
@@ -72,6 +77,8 @@ extension Wake {
             self.appVersion = appVersion
             self.platform = platform
             self.device = device
+            self.deviceType = deviceType
+            self.screenWidth = screenWidth
             self.locale = locale
             self.country = country
         }

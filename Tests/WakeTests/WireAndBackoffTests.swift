@@ -15,13 +15,15 @@ final class WireTests: XCTestCase {
 
     func testEventsBodyShape() throws {
         let data = try Wire.eventsBody(
-            installID: "inst-1", sdkVersion: "0.1.0", events: [makeBufferedEvent(id: "e1")]
+            installID: "inst-1", sdkVersion: "0.1.0", events: [makeBufferedEvent(id: "e1")],
+            sentAt: Date(timeIntervalSince1970: 2.25)
         )
         let obj = json(data)
         XCTAssertEqual(obj["install_id"] as? String, "inst-1")
         XCTAssertEqual(obj["sdk_version"] as? String, "0.1.0")
-        XCTAssertEqual(Set(obj.keys), ["install_id", "sdk_version", "events"],
-                       "the batch carries these three and nothing else")
+        XCTAssertEqual(obj["sent_at"] as? String, "1970-01-01T00:00:02.250Z", "this device's clock as the upload leaves")
+        XCTAssertEqual(Set(obj.keys), ["install_id", "sdk_version", "sent_at", "events"],
+                       "the batch carries these four and nothing else")
     }
 
     // Field for field what ingest's validation reads.
@@ -31,7 +33,8 @@ final class WireTests: XCTestCase {
             time: Date(timeIntervalSince1970: 1.5), screenTime: 42.5, eventSequence: 7, sdkVersion: "0.1.0",
             stamp: .init(experience: "tips", experienceID: "x44", parentID: "x812", mark: .start),
             state: #"{"saved_recipes":12}"#, sessionID: "s1", isSandbox: true, osVersion: "18.2.0",
-            appVersion: "3.4.1", platform: "ios", device: "iPhone16,2", locale: "en-US", country: "US"
+            appVersion: "3.4.1", platform: "ios", device: "iPhone16,2", deviceType: "phone", screenWidth: 430,
+            locale: "en-US", country: "US"
         ))
 
         XCTAssertEqual(e["event_id"] as? String, "e1")
@@ -50,6 +53,8 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(e["app_version"] as? String, "3.4.1")
         XCTAssertEqual(e["platform"] as? String, "ios")
         XCTAssertEqual(e["device"] as? String, "iPhone16,2")
+        XCTAssertEqual(e["device_type"] as? String, "phone")
+        XCTAssertEqual(e["screen_width"] as? Int, 430)
         XCTAssertEqual(e["locale"] as? String, "en-US")
         XCTAssertEqual(e["country"] as? String, "US")
 
@@ -63,7 +68,7 @@ final class WireTests: XCTestCase {
     func testAbsentFieldsAreLeftOut() throws {
         let e = try firstEvent(makeEnvelope(id: "e2"))
         for key in ["experience", "experience_id", "parent_id", "mark", "properties", "state",
-                    "session_id", "platform", "device", "locale", "country"] {
+                    "session_id", "platform", "device", "device_type", "screen_width", "locale", "country"] {
             XCTAssertNil(e[key], "\(key) omitted when nil")
         }
     }

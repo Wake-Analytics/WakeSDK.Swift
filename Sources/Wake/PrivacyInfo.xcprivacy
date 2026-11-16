@@ -62,7 +62,7 @@
                 <string>NSPrivacyCollectedDataTypePurposeAnalytics</string>
             </array>
         </dict>
-        <!-- StoreKit purchase captures: product id, price, currency, period, trial. -->
+        <!-- $purchase: the product, the price paid with its currency, any offer, and the transaction IDs. -->
         <dict>
             <key>NSPrivacyCollectedDataType</key>
             <string>NSPrivacyCollectedDataTypePurchaseHistory</string>

@@ -15,7 +15,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.4")),
+    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.5")),
 ]
 ```
 
@@ -29,8 +29,8 @@ import Wake
 @main
 struct MyApp: App {
     init() {
-        Wake.start(apiKey: "wake_…")
         Wake.state { WakeState(savedPlants: store.plants.count, plan: store.plan.name) }
+        Wake.start(apiKey: "wake_…")
     }
 }
 ```
@@ -55,8 +55,7 @@ enum WakeView: ViewEvent {
 
 enum WakeSystem: SystemEvent {
     typealias Experience = WakeExperience
-    case photoSaved
-    case purchaseSucceeded(plan: String, price: Double)
+    case photoSaved, syncFailed
 }
 ```
 
@@ -74,7 +73,7 @@ An event logs itself:
 WakeInteraction.waterPlantTapped.log()
 WakeInteraction.lightLevelPicked(level: "bright").log()
 WakeView.plantDetail.log(.appeared)
-WakeSystem.purchaseSucceeded(plan: "yearly", price: 29.99).log()
+WakeSystem.photoSaved.log()
 ```
 
 Events are buffered on disk and uploaded in batches, so they survive being killed offline. A retried upload can't count twice.
@@ -99,9 +98,23 @@ WakeInteraction.finishRepottingTapped.log(ends: .repotting)
 - **A call takes `starts:` or `ends:`,** never both. A start for an experience that's already open, or an end for one that isn't, logs a plain event.
 - **The string value is the permanent key.** If you rename a case, keep the old key: `case replanting = "repotting"`.
 
+## Purchases
+
+Log a purchase made in the app from its verified StoreKit transaction, once `product.purchase()` succeeds:
+
+```swift
+Wake.purchase(transaction)
+Wake.purchase(transaction, ends: WakeExperience.paywall)
+Wake.purchase(transaction, starts: WakeExperience.proSetup)
+```
+
+End an experience with a purchase only when it's the last thing in it. If a screen follows, like a thank-you screen, log the purchase plainly and end the experience on that screen's own event.
+
+It logs `$purchase` with the product, the price paid in the buyer's currency, any offer, like a free trial at zero, and the transaction IDs. The same transaction logs once, and a refunded one isn't logged. Don't call it for restores, entitlement checks or `Transaction.updates`.
+
 ## App state
 
-`Wake.state` provides counts and categories that describe how this user uses the app. The SDK attaches them to every event that starts or ends an experience. The closure runs on the main thread each time. An event logged from another thread gets the latest snapshot.
+`Wake.state` provides counts and categories that describe how this user uses the app. The SDK attaches them to every event that starts or ends an experience, and to `$appForegrounded`, so each visit records them even with no experience in it. Provide the state before `Wake.start`, which logs the launch's `$appForegrounded` straight away. The closure runs on the main thread each time. An event logged from another thread gets the latest snapshot.
 
 Names are stored in snake_case, so `savedPlants` becomes `saved_plants`.
 
@@ -112,7 +125,7 @@ Names are stored in snake_case, so `savedPlants` becomes `saved_plants`.
 - **`$appBackgrounded`:** each time the app leaves the screen. Both are interactions, so they count as the user being active.
 - **A session ID on every event.** A session ends once the app has been away for 10 minutes.
 - **Screen time on every event:** the running total of foreground seconds, so the time between any two events is one subtraction. A crash loses only the time since the last event.
-- **Context on every event:** platform, device model, OS and app version, locale, region. No IDFA and no device identifier. The only ID is a random per-install UUID the SDK makes itself.
+- **Context on every event:** platform, device model, kind of device and screen width, OS and app version, locale, region. No IDFA and no device identifier. The only ID is a random per-install UUID the SDK makes itself.
 
 ## Deleting a user's data
 

@@ -20,6 +20,8 @@ struct BufferedEvent: Codable, Sendable, Equatable {
     let appVersion: String?
     let platform: String?
     let device: String?
+    let deviceType: String?
+    let screenWidth: Int?
     let locale: String?
     let country: String?
 
@@ -42,6 +44,8 @@ struct BufferedEvent: Codable, Sendable, Equatable {
         appVersion = e.appVersion
         platform = e.platform
         device = e.device
+        deviceType = e.deviceType
+        screenWidth = e.screenWidth
         locale = e.locale
         country = e.country
     }

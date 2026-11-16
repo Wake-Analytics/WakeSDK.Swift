@@ -11,12 +11,13 @@ extension Wake {
             let buffer = FileEventBuffer.makeDefault()
             let uploader = Uploader(buffer: buffer, http: URLSessionHTTPClient(), store: store)
             let transport = Transport(buffer: buffer, uploader: uploader)
-            let sessions = SessionManager(store: store, uuid: { UUID().uuidString })
+            let sessions = SessionManager(store: store, uuid: { TimeOrderedID.make() })
             return Core(
                 store: store, clock: clock, sink: transport, lifecycle: transport,
                 sessions: sessions, screenTime: ScreenTime(store: store),
                 appLifecycle: SystemLifecycleObserver(),
-                appOrigin: SystemAppOrigin()
+                appOrigin: SystemAppOrigin(),
+                installUUID: { UUID().uuidString }
             )
         }()
 
@@ -29,7 +30,11 @@ extension Wake {
         private let screenTime: ScreenTime?
         private let appLifecycle: (any AppLifecycleObserver)?
         private let appOrigin: (any AppOriginSource)?
+        /// IDs of events and experiences, which begin with the time they were made.
         private let uuid: () -> String
+        /// The install's ID, which is random throughout, so it says nothing about when
+        /// the app was installed.
+        private let installUUID: () -> String
 
         private enum State {
             case inactive
@@ -56,7 +61,8 @@ extension Wake {
             screenTime: ScreenTime? = nil,
             appLifecycle: (any AppLifecycleObserver)? = nil,
             appOrigin: (any AppOriginSource)? = nil,
-            uuid: @escaping () -> String = { UUID().uuidString }
+            uuid: @escaping () -> String = { TimeOrderedID.make() },
+            installUUID: (() -> String)? = nil
         ) {
             self.store = store
             self.clock = clock
@@ -67,6 +73,7 @@ extension Wake {
             self.appLifecycle = appLifecycle
             self.appOrigin = appOrigin
             self.uuid = uuid
+            self.installUUID = installUUID ?? uuid
         }
 
         // MARK: Lifecycle
@@ -82,6 +89,8 @@ extension Wake {
             }()
 
             Diag.debug("started · install_id \(installID)")
+            // Read on the main thread, which is where an app starts Wake, before any event needs it.
+            _ = Environment.screenWidth
             lifecycle?.start(apiKey: apiKey, installID: installID)
 
             sessions?.activated(now: clock.now())
@@ -119,6 +128,7 @@ extension Wake {
                 if let id { store.set(id, forKey: Keys.pendingErasureID) }
                 store.set(nil, forKey: Keys.installID)
                 store.setInteger(nil, forKey: Keys.sequence)
+                store.set(nil, forKey: Keys.loggedTransactions)
                 state = .inactive
                 experiences = ExperienceTracker()
                 onScreen = false
@@ -261,12 +271,35 @@ extension Wake {
             record(type: type, name: read.name + nameSuffix, properties: read.properties, intent: intent)
         }
 
+        /// Logs `$purchase`, once per transaction on this install.
+        func logPurchase(_ facts: PurchaseFacts?, intent: ExperienceIntent?) {
+            guard let facts else { return }
+            guard isActive else {
+                Diag.debug("purchase not recorded — Wake.start(apiKey:) hasn't been called")
+                return
+            }
+            let isNew: Bool = {
+                lock.lock(); defer { lock.unlock() }
+                return LoggedTransactions(store: store).insert(facts.transactionID)
+            }()
+            guard isNew else {
+                Diag.debug("transaction \(facts.transactionID) was already logged")
+                return
+            }
+            record(
+                type: .system, name: AutoEvent.purchase, properties: facts.properties, intent: intent,
+                eventID: facts.eventID, isSandbox: facts.isSandbox
+            )
+        }
+
         /// Records one event. Its experience and sequence are fixed here, in logging order.
         func record(
             type: EventType,
             name: String,
             properties: String? = nil,
-            intent: ExperienceIntent? = nil
+            intent: ExperienceIntent? = nil,
+            eventID: String? = nil,
+            isSandbox: Bool = Environment.isSandbox
         ) {
             let now = clock.now()
             let ordered: (id: String, sequence: Int, stamp: ExperienceStamp)? = {
@@ -274,7 +307,7 @@ extension Wake {
                 defer { lock.unlock() }
                 guard case .active = state else { return nil }
                 let stamp = experiences.stamp(intent, now: now, countsAsActivity: type != .system, newID: uuid)
-                return (uuid(), nextSequence(), stamp)
+                return (eventID ?? uuid(), nextSequence(), stamp)
             }()
             guard let ordered else {
                 Diag.debug("`\(name)` not recorded — Wake.start(apiKey:) hasn't been called")
@@ -291,16 +324,24 @@ extension Wake {
                 eventSequence: ordered.sequence,
                 sdkVersion: Wake.sdkVersion,
                 stamp: ordered.stamp,
-                state: ordered.stamp.mark == nil ? nil : currentState(),
+                state: Self.carriesState(name: name, stamp: ordered.stamp) ? currentState() : nil,
                 sessionID: sessions?.currentSessionID,
-                isSandbox: Environment.isSandbox,
+                isSandbox: isSandbox,
                 osVersion: Environment.osVersion,
                 appVersion: Environment.appVersion,
                 platform: Environment.platform,
                 device: Environment.device,
+                deviceType: Environment.deviceType,
+                screenWidth: Environment.screenWidth,
                 locale: Environment.locale,
                 country: Environment.country
             ))
+        }
+
+        /// The app's state goes on the rows that start or end an experience, and on each
+        /// time the app comes to the screen, so a visit with no experience in it has one too.
+        private static func carriesState(name: String, stamp: ExperienceStamp) -> Bool {
+            stamp.mark != nil || name == AutoEvent.appForegrounded
         }
 
         // MARK: Helpers (lock held)
@@ -309,7 +350,7 @@ extension Wake {
             if let existing = store.string(forKey: Keys.installID) {
                 return (existing, false)
             }
-            let fresh = uuid()
+            let fresh = installUUID()
             store.set(fresh, forKey: Keys.installID)
             return (fresh, true)
         }

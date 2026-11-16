@@ -2,6 +2,16 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
+## Unreleased
+
+## 0.10.0-alpha.5 — 2026-11-15
+
+- **`Wake.purchase(transaction)` logs `$purchase`** from a verified StoreKit transaction: the product, what the buyer paid in their own currency, any offer like a free trial at zero, and the transaction IDs. `Wake.purchase(transaction, ends: WakeExperience.paywall)` also ends an experience, and `starts:` starts one, like other events. The same transaction logs once, and its event ID comes from the transaction, so copies of the same purchase share it. A refunded transaction isn't logged.
+- **Event, experience and session IDs begin with the time they were made.** They are UUIDs of version 7, so Wake stores an app's events in time order and a question about a few days reads only those days. The install ID stays fully random.
+- **`$appForegrounded` carries the app's state,** so every visit records it, even one with no experience in it. Call `Wake.state` before `Wake.start`: starting logs the launch's `$appForegrounded` straight away, with whatever state is provided by then.
+- **Every event says what kind of device it came from** (phone, tablet, desktop, watch, TV or headset) **and how wide its screen is in points.** Wake stores the kind, and sorts phones, tablets and watches into compact, regular and large by the width, with phones that fold apart, so a question can compare phones with tablets or small screens with large ones.
+- **Each upload says what the device's clock read as it left.** Wake compares that with its own clock and corrects event times from a device whose clock is wrong, which otherwise fall outside every period.
+
 ## 0.10.0-alpha.4 — 2026-11-07
 
 - **`$appForegrounded`** records each time the app comes to the screen. Returning to the same screen fires no `.onAppear`, so a visit with no taps looked like no visit, with a session length of zero.

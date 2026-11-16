@@ -12,7 +12,8 @@ enum Wire {
     static func eventsBody(
         installID: String,
         sdkVersion: String,
-        events: [BufferedEvent]
+        events: [BufferedEvent],
+        sentAt: Date = Date()
     ) throws -> Data {
         // Milliseconds, which the event store keeps; whole seconds would blur the time
         // between events logged close together.
@@ -39,6 +40,8 @@ enum Wire {
             if let v = e.platform { d["platform"] = v }
             if let v = e.osVersion { d["os_version"] = v }
             if let v = e.device { d["device"] = v }
+            if let v = e.deviceType { d["device_type"] = v }
+            if let v = e.screenWidth { d["screen_width"] = v }
             if let v = e.locale { d["locale"] = v }
             if let v = e.country { d["country"] = v }
             return d
@@ -46,6 +49,9 @@ enum Wire {
         let body: [String: Any] = [
             "sdk_version": sdkVersion,
             "install_id": installID,
+            // This device's clock as the upload leaves. Ingest compares it with its own
+            // to tell how far off the clock is, and corrects each event's time by that.
+            "sent_at": iso.string(from: sentAt),
             "events": wireEvents,
         ]
         return try JSONSerialization.data(withJSONObject: body)

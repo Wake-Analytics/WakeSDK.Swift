@@ -82,7 +82,7 @@ final class EventBufferTests: XCTestCase {
             time: Date(timeIntervalSince1970: 12.5), screenTime: 42.5, eventSequence: 7, sdkVersion: "x",
             stamp: .init(experience: "tips", experienceID: "x2", parentID: "x1", mark: .start),
             state: #"{"b":2}"#, sessionID: "s", isSandbox: true, osVersion: "26.0", appVersion: "2.1",
-            platform: "ios", device: "iPhone17,1", locale: "en-US", country: "US"
+            platform: "ios", device: "iPhone17,1", deviceType: "phone", screenWidth: 402, locale: "en-US", country: "US"
         )
         FileEventBuffer(fileURL: url).append(BufferedEvent(envelope))
 

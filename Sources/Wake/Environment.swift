@@ -1,6 +1,10 @@
 import Foundation
+import os
 #if canImport(Darwin)
 import Darwin
+#endif
+#if os(iOS)
+import UIKit
 #endif
 
 /// Build/runtime facts stamped on every envelope. No device identifiers.
@@ -56,6 +60,56 @@ enum Environment {
         let id = String(decoding: machine.prefix { $0 != 0 }, as: UTF8.self)
         return id.isEmpty ? nil : id
     }()
+
+    /// What kind of device this is: phone, tablet, desktop, watch, tv or headset. An iPhone
+    /// or iPad app running on a Mac is on a desktop.
+    static let deviceType: String = {
+        #if os(iOS)
+        if ProcessInfo.processInfo.isMacCatalystApp || ProcessInfo.processInfo.isiOSAppOnMac {
+            return "desktop"
+        }
+        return device?.hasPrefix("iPad") == true ? "tablet" : "phone"
+        #elseif os(macOS)
+        return "desktop"
+        #elseif os(tvOS)
+        return "tv"
+        #elseif os(watchOS)
+        return "watch"
+        #elseif os(visionOS)
+        return "headset"
+        #else
+        return "unknown"
+        #endif
+    }()
+
+    /// The screen's width in points, held upright, which Wake sorts phones and tablets into
+    /// sizes by. Nil where the screen says nothing about the device, like a Mac's.
+    ///
+    /// From the screen's pixels, so Display Zoom doesn't change it. An iPhone 8 Plus draws
+    /// more pixels than its screen has, and reads narrower than it lays out.
+    ///
+    /// UIKit is read on the main thread only. Asked from another thread before the first
+    /// read, it's nil, and the read is queued for the events after.
+    static var screenWidth: Int? {
+        #if os(iOS)
+        if let width = readScreenWidth.withLock({ $0 }) { return width }
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { _ = screenWidth }
+            return nil
+        }
+        let width = MainActor.assumeIsolated {
+            Int((UIScreen.main.nativeBounds.width / UIScreen.main.scale).rounded())
+        }
+        readScreenWidth.withLock { $0 = width }
+        return width
+        #else
+        return nil
+        #endif
+    }
+
+    #if os(iOS)
+    private static let readScreenWidth = OSAllocatedUnfairLock<Int?>(initialState: nil)
+    #endif
 
     /// BCP-47 language tag, e.g. "en-US".
     static let locale: String? = {

@@ -25,14 +25,15 @@ are the same:
 
 - **User ID** — the `install_id` rides every event. It's an SDK-assigned account-level id, so it's *User ID*, not *Device ID* (which App Store Connect reserves for device-level identifiers like the IDFV/IDFA — Wake reads neither). "App Functionality" is listed alongside Analytics because the id also backs idempotency and the erasure beacon.
 - **Product Interaction** — automatic events (`$firstLaunch`, `$appForegrounded`, `$appBackgrounded`) plus your own events and app state.
-- **Purchase History** — only if one of your events records a purchase, like its plan and price. If none does, you may drop this row.
+- **Purchase History** — only if the app calls `Wake.purchase`, which records the product, the price paid with its currency, any offer and the transaction IDs, or one of your own events records a purchase, like its plan and price. If neither does, you may drop this row.
 
 ## Environment context (adds no label row)
 
 Every event also carries coarse context about the environment it was recorded in:
-**platform** (`ios`/`macos`), **device model** (`iPhone16,2`), **OS version**, **app version**, **locale** (`en-US`), and **region/country** (`US`). None of these maps to an App Store Connect data type, so **none adds a row to your label** — the reasoning, so it's a defended position and not an oversight:
+**platform** (`ios`/`macos`), **device model** (`iPhone16,2`), **kind of device** (`phone`), **screen width** in points (`402`), **OS version**, **app version**, **locale** (`en-US`), and **region/country** (`US`). None of these maps to an App Store Connect data type, so **none adds a row to your label** — the reasoning, so it's a defended position and not an oversight:
 
 - **Device model** is a *model class* (`iPhone16,2`) shared by millions of units — it identifies a hardware model, not a specific device, so it is **not** *Device ID* (which App Store Connect reserves for device-level identifiers like the IDFV/IDFA — Wake reads neither). It's read from `hw.machine`, which is **not** a required-reason API (the `sysctl` required-reason category covers reading `kern.boottime`, not the hardware model).
+- **Kind of device and screen width** describe the model, as the device model does: every unit of a model shares them. The width comes from `UIScreen`, which is **not** a required-reason API.
 - **Platform, OS version, app version** have no corresponding data type — they're build/runtime facts, not personal data.
 - **Locale and region/country** come from `Locale.current` — the user's **Settings preference**, not a location measurement. Wake deliberately derives `country` from the locale region rather than from IP geolocation, so it is **not** *Location* data (which describes where the device physically is). It is therefore not declared as Coarse Location.
 

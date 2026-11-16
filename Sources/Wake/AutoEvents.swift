@@ -4,6 +4,7 @@ enum AutoEvent {
     static let firstLaunch = "$firstLaunch"
     static let appForegrounded = "$appForegrounded"
     static let appBackgrounded = "$appBackgrounded"
+    static let purchase = "$purchase"
 
     static let originalDownloadTS = "original_download_ts"
 }
