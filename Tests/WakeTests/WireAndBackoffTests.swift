@@ -20,10 +20,11 @@ final class WireTests: XCTestCase {
         )
         let obj = json(data)
         XCTAssertEqual(obj["install_id"] as? String, "inst-1")
+        XCTAssertEqual(obj["sdk"] as? String, "swift")
         XCTAssertEqual(obj["sdk_version"] as? String, "0.1.0")
         XCTAssertEqual(obj["sent_at"] as? String, "1970-01-01T00:00:02.250Z", "this device's clock as the upload leaves")
-        XCTAssertEqual(Set(obj.keys), ["install_id", "sdk_version", "sent_at", "events"],
-                       "the batch carries these four and nothing else")
+        XCTAssertEqual(Set(obj.keys), ["install_id", "sdk", "sdk_version", "sent_at", "events"],
+                       "the batch carries these five and nothing else")
     }
 
     // Field for field what ingest's validation reads.

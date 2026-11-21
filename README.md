@@ -15,7 +15,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.5")),
+    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.6")),
 ]
 ```
 

@@ -11,6 +11,7 @@ enum Wire {
 
     static func eventsBody(
         installID: String,
+        sdk: String = Wake.sdk,
         sdkVersion: String,
         events: [BufferedEvent],
         sentAt: Date = Date()
@@ -47,6 +48,7 @@ enum Wire {
             return d
         }
         let body: [String: Any] = [
+            "sdk": sdk,
             "sdk_version": sdkVersion,
             "install_id": installID,
             // This device's clock as the upload leaves. Ingest compares it with its own

@@ -90,13 +90,15 @@ final class Transport: EventSink, TransportLifecycle, @unchecked Sendable {
                 finished.signal()
                 return
             }
-            // Hop through `writes` so any append already in flight is on the buffer
-            // before the uploader reads it.
-            writes.async {
-                Task {
-                    await uploader.drain(force: true)
-                    finished.signal()
-                }
+            // Wait out `writes` so any append already in flight is on the buffer before
+            // the uploader reads it. `sync` lends this thread's QoS to the utility queue,
+            // and the Task is started here rather than on that queue so it inherits this
+            // thread's priority too. The semaphore can't lend priority, so whatever
+            // signals it must already run at least as high as the thread waiting on it.
+            writes.sync {}
+            Task {
+                await uploader.drain(force: true)
+                finished.signal()
             }
             finished.wait()
         }

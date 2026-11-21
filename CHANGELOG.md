@@ -4,6 +4,11 @@ Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://s
 
 ## Unreleased
 
+## 0.10.0-alpha.6 — 2026-11-21
+
+- **Each upload names the SDK that sent it,** as `sdk: "swift"`, so Wake can tell events from the Swift SDK apart from those of the Kotlin SDK and the React Native package.
+- **The last upload before the app is suspended runs at the app's own priority,** instead of a background one.
+
 ## 0.10.0-alpha.5 — 2026-11-15
 
 - **`Wake.purchase(transaction)` logs `$purchase`** from a verified StoreKit transaction: the product, what the buyer paid in their own currency, any offer like a free trial at zero, and the transaction IDs. `Wake.purchase(transaction, ends: WakeExperience.paywall)` also ends an experience, and `starts:` starts one, like other events. The same transaction logs once, and its event ID comes from the transaction, so copies of the same purchase share it. A refunded transaction isn't logged.
