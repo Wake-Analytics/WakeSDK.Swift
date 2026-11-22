@@ -123,6 +123,7 @@ enum EventReader {
         return value is NSNumber
     }
 
-    /// What a NaN or infinite number encodes as. No app text starts with a NUL character.
-    private static let nonFinite = "\u{0}wake-non-finite"
+    /// What a NaN or infinite number encodes as. Plain text, because the encoder writes a
+    /// control character inside an array unescaped, which isn't JSON.
+    private static let nonFinite = "__wake_non_finite_number__"
 }
