@@ -4,6 +4,10 @@ Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://s
 
 ## Unreleased
 
+## 0.10.0-alpha.7 — 2026-11-22
+
+- **A number that isn't finite is dropped and its event kept.** A NaN or infinite value in an event or the app's state is left out with an error log, like any other value Wake can't store. Before, the whole event was lost.
+
 ## 0.10.0-alpha.6 — 2026-11-21
 
 - **Each upload names the SDK that sent it,** as `sdk: "swift"`, so Wake can tell events from the Swift SDK apart from those of the Kotlin SDK and the React Native package.

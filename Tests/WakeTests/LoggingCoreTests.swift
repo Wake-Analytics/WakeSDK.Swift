@@ -63,15 +63,15 @@ final class LoggingCoreTests: XCTestCase {
         XCTAssertEqual(sink.received.last?.properties, #"{"units":"metric"}"#)
     }
 
-    func testAnEventThatCantBeReadIsNotRecorded() {
+    func testAValueThatCantBeStoredIsDroppedAndTheEventKept() {
         let sink = CollectingSink()
         let core = makeCore(sink: sink)
         core.start(apiKey: "k")
-        let before = sink.received.count
 
         core.log(TestInteraction.broken(amount: .nan), type: .interaction)
 
-        XCTAssertEqual(sink.received.count, before)
+        XCTAssertEqual(sink.received.last?.name, "broken")
+        XCTAssertNil(sink.received.last?.properties)
     }
 
     func testEnvelopeFieldsAreStamped() {

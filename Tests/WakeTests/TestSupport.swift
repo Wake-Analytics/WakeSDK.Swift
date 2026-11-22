@@ -18,6 +18,7 @@ enum TestInteraction: InteractionEvent {
     case nested(detail: TestDetail)
     case dated(at: Date)
     case broken(amount: Double)
+    case measured(readings: [Double], unit: String)
 }
 
 struct TestDetail: Encodable { let name: String }

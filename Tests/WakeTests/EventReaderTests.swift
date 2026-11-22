@@ -72,8 +72,18 @@ final class EventReaderTests: XCTestCase {
         XCTAssertNil(read?.properties, "ingest would drop the whole event for it")
     }
 
-    func testAValueThatCantBeEncodedDropsTheEvent() {
-        XCTAssertNil(EventReader.read(TestInteraction.broken(amount: .nan)))
+    func testANumberThatIsntFiniteIsDroppedAndTheEventKept() {
+        for amount in [Double.nan, .infinity, -.infinity] {
+            let read = EventReader.read(TestInteraction.broken(amount: amount))
+            XCTAssertEqual(read?.name, "broken")
+            XCTAssertNil(read?.properties, "JSON can't hold \(amount)")
+        }
+    }
+
+    func testAListWithANumberThatIsntFiniteIsDropped() throws {
+        let values = try properties(EventReader.read(TestInteraction.measured(readings: [1.5, .nan], unit: "cm")))
+        XCTAssertNil(values["readings"])
+        XCTAssertEqual(values["unit"] as? String, "cm", "the rest is kept")
     }
 
     func testAStructIsntAnEvent() {

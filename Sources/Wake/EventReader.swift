@@ -71,6 +71,11 @@ enum EventReader {
     private static func encoded(_ value: some Encodable, keepingTopLevelKeys: Bool) -> Any? {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        // JSON has no NaN or infinity, so they're encoded as a marker the value check drops,
+        // which keeps the rest of the event.
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: nonFinite, negativeInfinity: nonFinite, nan: nonFinite
+        )
         encoder.keyEncodingStrategy = .custom { path in
             let key = path.last?.stringValue ?? ""
             return Key(stringValue: keepingTopLevelKeys && path.count == 1 ? key : snakeCased(key))
@@ -92,7 +97,7 @@ enum EventReader {
             if isUnlabeled(key) {
                 Diag.error("`\(owner)` has an unlabeled value, which has no property name: dropped")
             } else if !isStorable(value) {
-                Diag.error("`\(owner)`'s `\(key)` isn't a string, number, bool or array of those: dropped")
+                Diag.error("`\(owner)`'s `\(key)` isn't a string, finite number, bool or array of those: dropped")
             } else {
                 kept[key] = value
             }
@@ -114,6 +119,10 @@ enum EventReader {
     }
 
     private static func isPrimitive(_ value: Any) -> Bool {
-        value is String || value is NSNumber
+        if let text = value as? String { return text != nonFinite }
+        return value is NSNumber
     }
+
+    /// What a NaN or infinite number encodes as. No app text starts with a NUL character.
+    private static let nonFinite = "\u{0}wake-non-finite"
 }
