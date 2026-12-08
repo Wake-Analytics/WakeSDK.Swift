@@ -2,7 +2,10 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
-## Unreleased
+## 0.10.0-alpha.8 — 2026-12-08
+
+- **A subscription's `$purchase` says when its period ends,** as `expires_at`, from the transaction's expiration date, a free trial's included. Wake divides each charge by the months it paid for to count monthly recurring revenue, so it no longer has to know each product's period from the app's notes.
+- **A wrapping package can log through the SDK by name.** `@_spi(Wrapper) import Wake` gives a package like React Native's `Wake.setWrapper(name:version:)`, which uploads then carry in place of `swift`, `Wake.log(type:name:values:starts:ends:)`, `Wake.setState(_:)`, `Wake.setLogHandler(_:)`, which shows the SDK's messages in the package's own console too, and `Wake.purchase(transactionID:productID:starts:ends:)`, which reads the transaction back from StoreKit. An app's own code logs through its event enums as before.
 
 ## 0.10.0-alpha.7 — 2026-11-22
 

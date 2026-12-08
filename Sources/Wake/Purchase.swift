@@ -19,6 +19,9 @@ struct PurchaseFacts: Sendable, Equatable {
     let offer: String?
     let quantity: Int
     let purchaseDate: Date
+    /// When the period a subscription's purchase paid for ends, a free trial's included; nil
+    /// for anything that isn't a subscription.
+    let expiresAt: Date?
     /// From the transaction's own environment, which is what decides whether money changed
     /// hands, not how the build was compiled.
     let isSandbox: Bool
@@ -45,6 +48,11 @@ struct PurchaseFacts: Sendable, Equatable {
         if let price { values["price"] = price }
         if let currency { values["currency"] = currency }
         if let offer { values["offer"] = offer }
+        if let expiresAt {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            values["expires_at"] = iso.string(from: expiresAt)
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: values, options: [.sortedKeys]) else { return nil }
         return String(data: data, encoding: .utf8)
     }
@@ -121,6 +129,7 @@ extension PurchaseFacts {
             offer: transaction.offerType.map(Self.normalize),
             quantity: transaction.purchasedQuantity,
             purchaseDate: transaction.purchaseDate,
+            expiresAt: transaction.expirationDate,
             isSandbox: transaction.environment != .production
         )
     }

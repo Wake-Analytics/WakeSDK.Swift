@@ -20,7 +20,6 @@ actor Uploader {
     private let http: HTTPClient
     private let store: KeyValueStore
     private let baseURL: URL
-    private let sdkVersion: String
     private let batchLimit: Int
     private let backoff = Backoff()
 
@@ -37,14 +36,12 @@ actor Uploader {
         http: HTTPClient,
         store: KeyValueStore,
         baseURL: URL = Wake.Config.baseURL,
-        sdkVersion: String = Wake.sdkVersion,
         batchLimit: Int = 100
     ) {
         self.buffer = buffer
         self.http = http
         self.store = store
         self.baseURL = baseURL
-        self.sdkVersion = sdkVersion
         self.batchLimit = batchLimit
     }
 
@@ -86,8 +83,10 @@ actor Uploader {
 
         let body: Data
         do {
+            // Read at each upload, since a wrapping package names itself as the app starts.
+            let package = PackageIdentity.shared.current
             body = try Wire.eventsBody(
-                installID: installID, sdkVersion: sdkVersion, events: events, sentAt: now
+                installID: installID, sdk: package.name, sdkVersion: package.version, events: events, sentAt: now
             )
         } catch {
             failed(now: now)

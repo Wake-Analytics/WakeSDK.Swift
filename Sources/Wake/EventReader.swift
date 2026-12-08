@@ -32,6 +32,24 @@ enum EventReader {
         return Event(name: name, properties: json(values, of: name))
     }
 
+    /// An event a wrapping package logs by name, with its values under the labels it gave them.
+    static func read(name: String, values: [String: Any]) -> Event? {
+        guard !name.isEmpty else {
+            Diag.error("an event needs a name: not recorded")
+            return nil
+        }
+        guard !name.hasPrefix("$") else {
+            Diag.error("`\(name)` starts with $, which is for Wake's own events: not recorded")
+            return nil
+        }
+        return Event(name: name, properties: json(cleaned(values), of: name))
+    }
+
+    /// State a wrapping package gives as labeled values, as a JSON object, or nil when it's empty.
+    static func readState(values: [String: Any]) -> String? {
+        json(cleaned(values), of: "state")
+    }
+
     /// The app's state as a JSON object, or nil when it's empty or can't be read.
     static func readState(_ state: some Encodable) -> String? {
         guard let object = encoded(state, keepingTopLevelKeys: false) else { return nil }
@@ -106,6 +124,17 @@ enum EventReader {
               let data = try? JSONSerialization.data(withJSONObject: kept, options: .sortedKeys)
         else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Labels in snake_case, and a NaN or infinite number, which JSON can't hold, as the marker
+    /// the value check drops.
+    private static func cleaned(_ values: [String: Any]) -> [String: Any] {
+        func finite(_ value: Any) -> Any {
+            if let array = value as? [Any] { return array.map(finite) }
+            if let number = value as? NSNumber, !number.doubleValue.isFinite { return nonFinite }
+            return value
+        }
+        return Dictionary(values.map { (snakeCased($0.key), finite($0.value)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// An unlabeled associated value encodes as `_0`, `_1` and so on.

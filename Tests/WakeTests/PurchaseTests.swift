@@ -9,12 +9,13 @@ final class PurchaseTests: XCTestCase {
         id: String = "2000000123456789",
         price: Double? = 0,
         offer: String? = "introductory",
+        expiresAt: Date? = nil,
         isSandbox: Bool = false
     ) -> PurchaseFacts {
         PurchaseFacts(
             transactionID: id, originalTransactionID: "2000000100000000", productID: "yearly",
             productType: "auto_renewable", price: price, currency: "EUR", offer: offer,
-            quantity: 1, purchaseDate: purchased, isSandbox: isSandbox
+            quantity: 1, purchaseDate: purchased, expiresAt: expiresAt, isSandbox: isSandbox
         )
     }
 
@@ -59,6 +60,12 @@ final class PurchaseTests: XCTestCase {
         let values = try decoded(facts(price: nil, offer: nil).properties)
         XCTAssertNil(values["price"])
         XCTAssertNil(values["offer"])
+        XCTAssertNil(values["expires_at"], "not a subscription")
+    }
+
+    func testASubscriptionSaysWhenItsPeriodEndsInMilliseconds() throws {
+        let values = try decoded(facts(expiresAt: Date(timeIntervalSince1970: 1_790_604_800.5)).properties)
+        XCTAssertEqual(values["expires_at"] as? String, "2026-09-28T14:13:20.500Z")
     }
 
     // MARK: Logging

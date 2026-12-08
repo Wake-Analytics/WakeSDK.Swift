@@ -227,6 +227,15 @@ extension Wake {
             if Thread.isMainThread { _ = currentState() }
         }
 
+        /// State a wrapping package gives as a snapshot, which every event takes until the next,
+        /// from whichever thread it's logged on.
+        func setStateSnapshot(_ state: String?) {
+            lock.lock()
+            stateProvider = { state }
+            stateSnapshot = state
+            lock.unlock()
+        }
+
         /// The app's state right now on the main thread, and the latest snapshot on any
         /// other, where waiting for the main thread could deadlock.
         private func currentState() -> String? {
@@ -269,6 +278,16 @@ extension Wake {
             }
             guard let read = EventReader.read(event) else { return }
             record(type: type, name: read.name + nameSuffix, properties: read.properties, intent: intent)
+        }
+
+        /// Logs an event a wrapping package names, with its labeled values.
+        func log(named name: String, values: [String: Any], type: EventType, intent: ExperienceIntent?) {
+            guard isActive else {
+                Diag.debug("`\(name)` not recorded — Wake.start(apiKey:) hasn't been called")
+                return
+            }
+            guard let read = EventReader.read(name: name, values: values) else { return }
+            record(type: type, name: read.name, properties: read.properties, intent: intent)
         }
 
         /// Logs `$purchase`, once per transaction on this install.

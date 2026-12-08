@@ -29,6 +29,12 @@ extension Wake {
 enum Diag {
     private static let state = OSAllocatedUnfairLock(initialState: Wake.LogLevel.error)
     private static let logger = Logger(subsystem: "app.realwake", category: "sdk")
+    /// Where a wrapping package also shows each message, like React Native's JavaScript console.
+    private static let forward = OSAllocatedUnfairLock<(@Sendable (Wake.LogLevel, String) -> Void)?>(initialState: nil)
+
+    static func setForward(_ handler: (@Sendable (Wake.LogLevel, String) -> Void)?) {
+        forward.withLock { $0 = handler }
+    }
 
     static var level: Wake.LogLevel {
         get { state.withLock { $0 } }
@@ -39,11 +45,13 @@ enum Diag {
         guard level >= .error else { return }
         let text = message()
         logger.error("[Wake] \(text, privacy: .public)")
+        forward.withLock { $0 }?(.error, text)
     }
 
     static func debug(_ message: @autoclosure () -> String) {
         guard level >= .debug else { return }
         let text = message()
         logger.notice("[Wake] \(text, privacy: .public)")
+        forward.withLock { $0 }?(.debug, text)
     }
 }
