@@ -44,6 +44,7 @@ extension Wake {
         private struct Active {
             let apiKey: String
             let installID: String
+            let dictionaryRevision: Int?
         }
 
         private var state: State = .inactive
@@ -79,12 +80,18 @@ extension Wake {
         // MARK: Lifecycle
 
         /// Activates collection. Idempotent: re-starting keeps the install id.
-        func start(apiKey: String) {
+        /// Said in debug and TestFlight builds when `start` has no dictionary revision.
+        static let noRevisionMessage = "Wake.start has no dictionaryRevision, so Wake can't tell what this build's release changed. Set it to the revision save_dictionaries returned."
+
+        func start(apiKey: String, dictionaryRevision: Int? = nil, isTestBuild: Bool = Environment.isSandbox) {
+            if isTestBuild, (dictionaryRevision ?? 0) <= 0 {
+                Diag.error(Self.noRevisionMessage)
+            }
             let (installID, isNewInstall): (String, Bool) = {
                 lock.lock()
                 defer { lock.unlock() }
                 let (id, isNew) = ensureInstallID()
-                state = .active(Active(apiKey: apiKey, installID: id))
+                state = .active(Active(apiKey: apiKey, installID: id, dictionaryRevision: dictionaryRevision.flatMap { $0 > 0 ? $0 : nil }))
                 return (id, isNew)
             }()
 
@@ -321,12 +328,12 @@ extension Wake {
             isSandbox: Bool = Environment.isSandbox
         ) {
             let now = clock.now()
-            let ordered: (id: String, sequence: Int, stamp: ExperienceStamp)? = {
+            let ordered: (id: String, sequence: Int, stamp: ExperienceStamp, dictionaryRevision: Int?)? = {
                 lock.lock()
                 defer { lock.unlock() }
-                guard case .active = state else { return nil }
+                guard case .active(let active) = state else { return nil }
                 let stamp = experiences.stamp(intent, now: now, countsAsActivity: type != .system, newID: uuid)
-                return (eventID ?? uuid(), nextSequence(), stamp)
+                return (eventID ?? uuid(), nextSequence(), stamp, active.dictionaryRevision)
             }()
             guard let ordered else {
                 Diag.debug("`\(name)` not recorded — Wake.start(apiKey:) hasn't been called")
@@ -348,6 +355,7 @@ extension Wake {
                 isSandbox: isSandbox,
                 osVersion: Environment.osVersion,
                 appVersion: Environment.appVersion,
+                dictionaryRevision: ordered.dictionaryRevision,
                 platform: Environment.platform,
                 device: Environment.device,
                 deviceType: Environment.deviceType,

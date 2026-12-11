@@ -32,6 +32,8 @@ extension Wake {
         var isSandbox: Bool
         var osVersion: String?
         var appVersion: String?
+        /// The revision of the app's dictionary the build was written with.
+        var dictionaryRevision: Int?
         var platform: String?
         var device: String?
         var deviceType: String?
@@ -54,6 +56,7 @@ extension Wake {
             isSandbox: Bool = false,
             osVersion: String? = nil,
             appVersion: String? = nil,
+            dictionaryRevision: Int? = nil,
             platform: String? = nil,
             device: String? = nil,
             deviceType: String? = nil,
@@ -75,6 +78,7 @@ extension Wake {
             self.isSandbox = isSandbox
             self.osVersion = osVersion
             self.appVersion = appVersion
+            self.dictionaryRevision = dictionaryRevision
             self.platform = platform
             self.device = device
             self.deviceType = deviceType

@@ -2,6 +2,10 @@
 
 Notable changes to the Wake SDK. Versions follow [Semantic Versioning](https://semver.org), except that until `1.0` a minor bump may contain breaking changes.
 
+## 0.10.0-alpha.9 — 2026-12-11
+
+- **`Wake.start(apiKey:dictionaryRevision:)` says which revision of the app's dictionary the build was written with,** as Wake's `save_dictionaries` returned it, and every event carries it. Wake compares the revisions two releases carry to show what a release changed on its dashboard. It's optional, and a debug or TestFlight build started without it logs an error saying so.
+
 ## 0.10.0-alpha.8 — 2026-12-08
 
 - **A subscription's `$purchase` says when its period ends,** as `expires_at`, from the transaction's expiration date, a free trial's included. Wake divides each charge by the months it paid for to count monthly recurring revenue, so it no longer has to know each product's period from the app's notes.

@@ -38,6 +38,7 @@ enum Wire {
             if let v = object(e.state) { d["state"] = v }
             if let v = e.sessionID { d["session_id"] = v }
             if let v = e.appVersion { d["app_version"] = v }
+            if let v = e.dictionaryRevision { d["dictionary_revision"] = v }
             if let v = e.platform { d["platform"] = v }
             if let v = e.osVersion { d["os_version"] = v }
             if let v = e.device { d["device"] = v }

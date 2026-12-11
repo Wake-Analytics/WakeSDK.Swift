@@ -15,7 +15,7 @@ Or add to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.8")),
+    .package(url: "https://github.com/Wake-Analytics/WakeSDK.Swift.git", .upToNextMinor(from: "0.10.0-alpha.9")),
 ]
 ```
 
@@ -30,10 +30,12 @@ import Wake
 struct MyApp: App {
     init() {
         Wake.state { WakeState(savedPlants: store.plants.count, plan: store.plan.name) }
-        Wake.start(apiKey: "wake_…")
+        Wake.start(apiKey: "wake_…", dictionaryRevision: 12)
     }
 }
 ```
+
+`dictionaryRevision` is the revision of the app's dictionary this code was written with, as Wake's `save_dictionaries` returned it. Your coding agent sets it each time it updates Wake's events, and every event carries it, so Wake can tell what each release changed.
 
 Before `start`, the SDK writes nothing to disk and every log call is a no-op. If you gate analytics behind a consent prompt, call it once the user agrees.
 

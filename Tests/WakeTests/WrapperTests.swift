@@ -101,4 +101,18 @@ final class WrapperLogHandlerTests: XCTestCase {
 
         XCTAssertEqual(received.withLock { $0 }, ["error: a mistake"])
     }
+
+    func testATestBuildStartedWithoutADictionaryRevisionSaysSo() {
+        let received = OSAllocatedUnfairLock<[String]>(initialState: [])
+        Wake.setLogHandler { _, message in received.withLock { $0.append(message) } }
+        let core = { Wake.Core(store: InMemoryStore(), clock: ManualClock(date: Date(timeIntervalSince1970: 1_000)), sink: CollectingSink()) }
+
+        core().start(apiKey: "k", isTestBuild: true)
+        core().start(apiKey: "k", dictionaryRevision: 0, isTestBuild: true)
+        core().start(apiKey: "k", dictionaryRevision: 4, isTestBuild: true)
+        core().start(apiKey: "k", isTestBuild: false)
+
+        XCTAssertEqual(received.withLock { $0 }, [Wake.Core.noRevisionMessage, Wake.Core.noRevisionMessage],
+                       "only test builds with no revision, never an App Store build")
+    }
 }

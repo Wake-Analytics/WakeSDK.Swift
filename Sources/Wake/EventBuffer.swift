@@ -18,6 +18,7 @@ struct BufferedEvent: Codable, Sendable, Equatable {
     let isSandbox: Bool
     let osVersion: String?
     let appVersion: String?
+    let dictionaryRevision: Int?
     let platform: String?
     let device: String?
     let deviceType: String?
@@ -42,6 +43,7 @@ struct BufferedEvent: Codable, Sendable, Equatable {
         isSandbox = e.isSandbox
         osVersion = e.osVersion
         appVersion = e.appVersion
+        dictionaryRevision = e.dictionaryRevision
         platform = e.platform
         device = e.device
         deviceType = e.deviceType

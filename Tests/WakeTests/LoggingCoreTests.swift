@@ -91,6 +91,23 @@ final class LoggingCoreTests: XCTestCase {
     // MARK: State
 
     @MainActor
+    func testEveryEventCarriesTheDictionaryRevisionStartWasGiven() {
+        let sink = CollectingSink()
+        let core = makeCore(sink: sink)
+        core.start(apiKey: "k", dictionaryRevision: 7)
+        core.log(TestInteraction.startTimerTapped, type: .interaction)
+        XCTAssertFalse(sink.received.isEmpty)
+        XCTAssertTrue(sink.received.allSatisfy { $0.dictionaryRevision == 7 })
+    }
+
+    func testWithoutARevisionEventsCarryNone() {
+        let sink = CollectingSink()
+        let core = makeCore(sink: sink)
+        core.start(apiKey: "k", dictionaryRevision: 0)
+        core.log(TestInteraction.startTimerTapped, type: .interaction)
+        XCTAssertTrue(sink.received.allSatisfy { $0.dictionaryRevision == nil }, "0 isn't a revision")
+    }
+
     func testStateIsOnlyOnStartAndEndRows() {
         let sink = CollectingSink()
         let core = makeCore(sink: sink)

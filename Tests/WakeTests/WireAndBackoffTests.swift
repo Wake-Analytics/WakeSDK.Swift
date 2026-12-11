@@ -34,7 +34,7 @@ final class WireTests: XCTestCase {
             time: Date(timeIntervalSince1970: 1.5), screenTime: 42.5, eventSequence: 7, sdkVersion: "0.1.0",
             stamp: .init(experience: "tips", experienceID: "x44", parentID: "x812", mark: .start),
             state: #"{"saved_recipes":12}"#, sessionID: "s1", isSandbox: true, osVersion: "18.2.0",
-            appVersion: "3.4.1", platform: "ios", device: "iPhone16,2", deviceType: "phone", screenWidth: 430,
+            appVersion: "3.4.1", dictionaryRevision: 12, platform: "ios", device: "iPhone16,2", deviceType: "phone", screenWidth: 430,
             locale: "en-US", country: "US"
         ))
 
@@ -52,6 +52,7 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(e["session_id"] as? String, "s1")
         XCTAssertEqual(e["os_version"] as? String, "18.2.0")
         XCTAssertEqual(e["app_version"] as? String, "3.4.1")
+        XCTAssertEqual(e["dictionary_revision"] as? Int, 12)
         XCTAssertEqual(e["platform"] as? String, "ios")
         XCTAssertEqual(e["device"] as? String, "iPhone16,2")
         XCTAssertEqual(e["device_type"] as? String, "phone")
@@ -69,7 +70,7 @@ final class WireTests: XCTestCase {
     func testAbsentFieldsAreLeftOut() throws {
         let e = try firstEvent(makeEnvelope(id: "e2"))
         for key in ["experience", "experience_id", "parent_id", "mark", "properties", "state",
-                    "session_id", "platform", "device", "device_type", "screen_width", "locale", "country"] {
+                    "session_id", "dictionary_revision", "platform", "device", "device_type", "screen_width", "locale", "country"] {
             XCTAssertNil(e[key], "\(key) omitted when nil")
         }
     }
